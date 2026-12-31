@@ -133,6 +133,7 @@ final class MusicLib {
 
     boolean scanning() { return scanning; }
     boolean everScanned() { return scannedAt > 0; }
+    long scanSeq() { return scannedAt; }
 
     Track find(String id) {
         for (Track t : tracks) if (t.id.equals(id)) return t;
@@ -192,7 +193,10 @@ final class MusicLib {
             @Override public void run() {
                 try { tracks = scan(); }
                 catch (Throwable t) { Log.w(TAG, "找歌失败: " + t); }
-                finally { scannedAt = System.currentTimeMillis(); scanning = false; }
+                finally {
+                    scannedAt = Math.max(scannedAt + 1, System.currentTimeMillis());
+                    scanning = false;
+                }
             }
         }, "music-scan").start();
     }

@@ -171,6 +171,10 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
 
     // ---------------------------------------------------------------- 触发
 
+    @Override public void power(boolean on) {
+        if (!learn.running()) AutoPlay.get(app).power(on);
+    }
+
     /** 同一刻可能有好几个：车里的都响，车外喇叭一次只能响一个。没开的也记一笔，查得到「认出来了，只是关着」 */
     @Override public void fired(List<String> hits) {
         if (on("door") && (hits.contains("off") || hits.contains("door"))) VehicleMonitor.getShared(app).acquireShortWakeLock(12000);
@@ -191,7 +195,6 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
             if ("start".equals(key) || "off".equals(key)) locks.power("start".equals(key) ? "通电了" : "断电了");
             /* 识别时本来就要反复锁车、开门，别跟着响，会盖住提示 */
             if (learn.running()) { past.add(key, name(key), "正在识别信号，未播放"); continue; }
-            if ("start".equals(key) || "off".equals(key)) AutoPlay.get(app).power("start".equals(key));
             boolean late = "unlock".equals(key) && logic.filled;
             if (late) Log.i(TAG, "车机刚开机，头一次开门，替刚才的解锁补响");
             past.add(key, name(key), on ? late ? "车机刚启动，补响" : "准备播放" : "已识别，场景未打开");

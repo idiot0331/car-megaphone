@@ -118,7 +118,48 @@ public class PureCheck {
                     "双闪连放 60 遍，持续放慢后不积热，单遍 " + ms + "ms，最多记到 " + hottest + "ms");
         }
         check(Fuse.sceneGap(11170, 11170, 0) == 0, "上传的 11.17 秒双闪音，第二遍不用等");
+        for (int batch : new int[]{1, 2, 4, 8}) {
+            Fuse.reset();
+            Fuse.Stream sound = new Fuse.Stream();
+            int at = 0;
+            while (at < 120000 && Fuse.heat(at) < Fuse.LOOP_MS) {
+                for (int i = 0; i < batch; i++) sound.ring(5, at);
+                at += 5 * batch;
+            }
+            check(at == 60000, "USB 声浪一次写 " + batch + " 块，连续响一分钟就停");
+        }
         Fuse.reset();
+        Fuse.Stream a = new Fuse.Stream(), b = new Fuse.Stream();
+        a.ring(5, 0);
+        a.ring(5, 0);
+        b.ring(10, 0);
+        check(Fuse.heat(10) == 10 && Fuse.heat(30) == 0, "同一路按队列算，不同路重叠只算一遍，停下后正常降温");
+        a.ring(5, 100);
+        check(Fuse.heat(105) == 5, "声卡写入中断后从当前时间起算");
+        musicLimit();
+        Fuse.reset();
+    }
+
+    static void musicLimit() {
+        MusicLimit clock = new MusicLimit();
+        long t = 1000000, minute = 60000;
+        check(clock.rest(t) == 0 && clock.start(t) == 30 * minute, "第一次外放可以放半小时");
+        clock.stop(t + 20 * minute);
+        check(clock.start(t + 20 * minute) == 10 * minute, "手动切歌不重置半小时上限");
+        clock.stop(t + 25 * minute);
+        check(clock.start(t + 26 * minute) == 4 * minute, "换声卡或短暂停顿仍从第一次外放算起");
+        t += 30 * minute;
+        clock.stop(t);
+        check(clock.rest(t) == 120000 && clock.rest(t + 500) == 119500, "到点自动停，同一声卡立即续播也要等");
+        clock.stop(t + 10000);
+        check(clock.rest(t + 119999) == 1 && clock.rest(t + 120000) == 0, "再点播放或切到车内不延长冷却，满两分钟即可继续");
+        t += 120000;
+        check(clock.start(t) == 30 * minute, "歇够两分钟后重新计时");
+        clock.stop(t + 10 * minute);
+        check(clock.start(t + 12 * minute) == 30 * minute, "没放满半小时就暂停，歇够两分钟同样重新计时");
+        t += 42 * minute;
+        clock.stop(t - 50);
+        check(clock.rest(t - 50) == 0 && clock.rest(t + 50) == 119900, "切歌加载期间到点，出声前要再检查，冷却从停下算");
     }
 
     /** @return {放了几遍, 一共响了几秒, 几秒后停, 最多记到几秒} */
@@ -1275,6 +1316,13 @@ public class PureCheck {
         check(blinking && fires == 1 && !stale && !holds(l, "hazard"), "双闪连续两分钟只启动一次，关灯或失去读数即停");
         r = play(new SceneLogic(), snap(0, "P", 0, 4, true), snap(9, "P", 0, 4, true));
         check(r.isEmpty(), "开着车时重开软件，不当成启动" + r);
+        /* 车辆服务中途断开一会儿又回来，这中间断了电、又通了电：自动播放每次都要知道，启动提示音一分钟内只响一次 */
+        l = new SceneLogic();
+        a = snap(0, "P", 0, 4, true);
+        a.fresh = true;
+        SceneLogic.Hits h0 = l.step(a), h1 = l.step(snap(5, "P", 0, -1, true)), h2 = l.step(snap(8, "P", 0, 1, true)), h3 = l.step(snap(12, "P", 0, 4, true));
+        check(Boolean.TRUE.equals(h0.power) && h1.power == null && Boolean.FALSE.equals(h2.power) && Boolean.TRUE.equals(h3.power)
+                && h2.contains("off") && !h3.contains("start"), "一分钟内又通电：自动播放每次都知道，启动提示音不重复响");
         belt();
         low();
     }

@@ -544,6 +544,13 @@ public class LiveTalk {
         return s > 412.0 * 412 * (pcm.length / 2);
     }
 
+    /** 同上，已经拆成 16 位的（USB 声卡直出时用） */
+    static boolean heard(short[] pcm) {
+        double s = 0;
+        for (short v : pcm) s += (double) v * v;
+        return s > 412.0 * 412 * pcm.length;
+    }
+
     /**
      * 马上有声音要放：车外安静了一阵的话，先垫着低音把喇叭叫醒。排给播放线程去做，马上返回。
      * @param file 那段低音在车外的位置（ExtPlayer.humReady），空 = 还没传好，不垫

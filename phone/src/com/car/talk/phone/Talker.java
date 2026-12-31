@@ -207,7 +207,7 @@ final class Talker {
             Log.i(TAG, "麦克风开了，" + want() + "，手机降噪" + (ns != null && ns.getEnabled() ? "开着" : "没开"));
             while (true) {
                 String now = want();
-                if (!now.equals(kind)) {
+                if (now.length() == 0 || !now.equals(kind)) {
                     end(kind, g);
                     synchronized (this) {
                         now = want();

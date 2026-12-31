@@ -424,13 +424,13 @@ var loop = false;
 /* ---------- 唱歌 ---------- */
 
 /* K = K 歌：连着的话筒、三个音量，见 Sing.java。ST = 大屏的画面，见 Stage.java。两端共用的在 song.js */
-var M = null, K = null, ST = {}, mAt = 0, songs = null;
+var M = null, K = null, ST = {}, mAt = 0, songs = null, songSeq;
 
 function songApi(path, b) { return api('music/' + path, b); }
 function songPull(list) {
-  return api('music', {list: list}).then(function (d) {
+  return api('music', {list: list, scanSeq: songSeq}).then(function (d) {
     M = d.play; K = d.sing; ST = d.stage; mAt = Date.now();
-    if (d.list) songs = d.list;
+    if (d.list) { songs = d.list; songSeq = d.scanSeq; }
     lyricPull();
     songShow();
   });

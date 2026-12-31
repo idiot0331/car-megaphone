@@ -261,6 +261,7 @@ V.talk = {
       if (p !== 'join') more += (p === 'none' ? btn('find', '重新查找', 'hi') : '') + (Q.lan ? '' : btn('wifi', '去连 Wi-Fi')) + btn('host', '手动填地址');
       if (p === 'guest') more = btn('singGo', '当 K 歌话筒', 'hi', 'mic') + btn('find', '重新连接');
       if (p === 'off') more = btn('find', '连接车机', 'hi');
+      if (Q.always) more += btn('alwaysOff', '关闭麦克风', 'hi', 'stop');      // 临时掉线时常开麦还在录，要能关
       if (p === 'find' || p === 'join') T[0] = '<i class="spin"></i>' + T[0];
     } else if (s === 'code') {
       T = ['看车机屏幕', '<div class="code n">' + esc(Q.code) + '</div>「' + esc(Q.car) + '」上的数字一致，就在车机上点「允许」。只需一次'];
@@ -319,7 +320,7 @@ V.talk = {
     if (!c) return;
     var s = st.dataset.s;
     if (s === 'code' || s === 'off') { ink(c, '', ''); put(k, ''); return; }
-    if (s === 'air' && !held() && S.now && S.now.outline) {
+    if (s === 'air' && !held() && S && S.now && S.now.outline) {
       var ms = S.now.sounding ? S.now.ms + since() : 0;
       drawTake(c, S.now.outline, ms / S.now.dur, V.talk.ink, css('--airS'));
       put(k, span(Math.max(0, S.now.dur - ms)));
@@ -367,15 +368,15 @@ function skin(top, dark) {
  * K = K 歌：连着的话筒、三个音量，车机 1.10 起才有。
  * 1.10.2 起（S.ktv）歌在车内、车外二选一，能点歌、去原唱、升降调，两端共用的在 song.js；以前的车机打开车外放歌是车里车外一起响
  */
-var SAY = {list: [], who: 'f', voice: null}, kind = 'say', M = null, K = null, mAt = 0, songs = null;
+var SAY = {list: [], who: 'f', voice: null}, kind = 'say', M = null, K = null, mAt = 0, songs = null, songSeq;
 
 function pullSay() { return api('car/say', null, true).then(function (d) { if (d.ok) { SAY = d; again(); } }); }
 function songApi(path, b) { return api('car/music/' + path, b); }
 function songPull(list) {
-  return api('car/music', {list: list}, true).then(function (d) {
+  return api('car/music', {list: list, scanSeq: songs && songSeq}, true).then(function (d) {
     if (!d.ok || !on()) return;
     M = d.play; K = d.sing || null; mAt = Date.now();
-    if (d.list) songs = d.list;
+    if (d.list) { songs = d.list; songSeq = d.scanSeq; }
     if (S.ktv) lyricPull();
     songShow();
   });
@@ -1178,6 +1179,7 @@ var Do = {
   wifi: function () { api('me/wifi'); },
   join: function (v) { var i = v.lastIndexOf(':'); api('me/join', {host: v.slice(0, i), port: +v.slice(i + 1)}).then(pull); },
   cancel: function () { api('me/cancel'); },
+  alwaysOff: function () { api('me/always', {on: false}).then(pull); },
   leave: function () { api('me/leave').then(pull); },
   forget: function (id) { api('me/forget', {id: id}).then(pull); },
   host: hostSheet,

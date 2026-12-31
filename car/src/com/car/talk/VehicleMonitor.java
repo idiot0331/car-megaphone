@@ -273,6 +273,7 @@ public final class VehicleMonitor {
             conn = new ServiceConnection() {
                 @Override public void onServiceConnected(ComponentName name, IBinder service) {
                     carBinder = service;
+                    bound = true;
                     onCarConnected(service);
                 }
                 @Override public void onServiceDisconnected(ComponentName name) {
@@ -280,6 +281,10 @@ public final class VehicleMonitor {
                     polling = false;
                     propIface = null;
                     speedAt = gearAt = pedalAt = 0;
+                    /* 转向灯没有新鲜度判断，不归零会一直停在断线前的样子，转向提示音停不下来 */
+                    turnState = -1;
+                    hazard = null;
+                    hazardAt = 0;
                     Log.w(TAG, "CarService 断开");
                 }
             };

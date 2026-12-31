@@ -144,6 +144,10 @@ const STEPS = {
     const end = await js('__mock.d.now.at+__mock.d.now.dur'); await tap(QUICK, 1);
     check(await till('!__mock.d.now') && await js('Date.now()') < end, '再点一下停');
     check((await js('goBack()')) === false, '首页按返回键退到后台');
+    await js(`__phone.d.always=true;__phone.d.phase='find';__me()`);
+    check(await till(`Q.always && !!document.querySelector('[data-do=alwaysOff]')`), '临时掉线时能手动关闭常开麦');
+    await tap(doing('alwaysOff'));
+    check(await till(`!Q.always && !__phone.d.always && !document.querySelector('[data-do=alwaysOff]')`), '没连上车机也能关麦');
   },
   async sound() {
     await tap('[data-tab=sound]'); await sleep(300); await shot('say');
@@ -227,6 +231,8 @@ const STEPS = {
     const k = await key(); await touch('touchStart', k[0], k[1]); await sleep(50); await touch('touchEnd'); check(await till(`!Q.sing.on&&document.querySelector('#stage').dataset.s==='idle'`), '点大键也能关掉');
     await open('?guest=1'); check((await h1()) === '已有手机连接' && /「小米 14」已连接/.test(await text('#stage p')) && await js(`document.querySelectorAll('#stage .acts .btn').length`) === 2, '另一部手机占着：还能当话筒'); await shot('guest');
     await tap(doing('singGo')); check(await till(`document.querySelector('#stage').dataset.s==='ear'`) && await js(`document.querySelectorAll('.home .lvl').length`) === 1, '占着也能唱'); await shot('guest-on');
+    await js(`__mock.d.set.music_on=true;__me()`);
+    check(await till(`!S && document.querySelector('#stage').dataset.s==='air'`) && await js(`V.talk.draw(); !!document.querySelector('#stage .clock').textContent`), '访客唱到车外，没有主连接的状态也能画音波和计时');
     const g = await key(); await touch('touchStart', g[0], g[1]); await sleep(50); await touch('touchEnd'); check(await till(`!Q.sing.on&&document.querySelector('#stage').dataset.s==='off'`), '唱完回到刚才那一屏');
     /* 歌很多 */
     await open('?songs=600'); await tap('[data-tab=sound]'); await tap(doing('kind:song')); check(await till(`document.querySelectorAll('.scroll .item').length===120`), '几百首歌：先画 120 首'); await js(`(function(){var e=document.querySelector('.scroll');e.scrollTop=e.scrollHeight})()`); check(await till(`document.querySelectorAll('.scroll .item').length===240`), '滑到底接着画');

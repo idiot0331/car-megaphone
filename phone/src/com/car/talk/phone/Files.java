@@ -63,6 +63,8 @@ final class Files {
         /** 日志：包打好了没有；上报的编号；没发出去是为什么 */
         boolean packed;
         String no = "", fail = "";
+        /** 正在上报时用来掐断上传；取消的时候拿它停 */
+        volatile Tell.Cancel telling;
         /** 音色包、声音包在手机上的那一份，传到车机就删 */
         File pack;
     }
@@ -262,6 +264,8 @@ final class Files {
             j.quit = true;
             Wire w = wire;
             if (w != null) w.close();           // 可能正卡在发送或者等车机答话上，断开才停得下来
+            Tell.Cancel c = j.telling;
+            if (c != null) c.cancel();          // 正在上报：掐断上传，别再把包发出去
         }
         ear.changed();
     }
@@ -299,7 +303,9 @@ final class Files {
             try {
                 if ("log".equals(j.kind)) {
                     if (w != null) { w.close(); w = null; }
+                    if (j.quit) throw new Said("已取消");
                     if (!j.packed) pack(j);
+                    if (j.quit) throw new Said("已取消");
                     if (j.more != null && Tell.on()) tell(j);
                 } else if (j.up && "pack".equals(j.kind) && !stow(j)) {
                     j.state = "hold";
@@ -440,16 +446,20 @@ final class Files {
         } finally { car.delete(); }
     }
 
-    /** 把打好的包发给作者，换回编号。没发出去，包也还在 */
-    private void tell(Job j) {
+    /** 把打好的包发给作者，换回编号。没发出去，包也还在；用户取消就马上停 */
+    private void tell(Job j) throws IOException {
         ear.changed();
+        Tell.Cancel c = new Tell.Cancel();
+        j.telling = c;
         try {
-            j.no = Tell.send(pack());
+            if (j.quit) throw new Said("已取消");
+            j.no = Tell.send(pack(), c);
             Log.i(TAG, "问题上报好了 " + j.no);
         } catch (IOException e) {
+            if (j.quit) throw new Said("已取消");
             j.fail = e.getMessage() == null || !e.getMessage().matches(".*[\\u4e00-\\u9fa5].*") ? "网络中断" : e.getMessage();
             Log.w(TAG, "问题没报上去: " + e);
-        }
+        } finally { j.telling = null; }
     }
 
     private Uri keep(File f, String name) throws IOException {

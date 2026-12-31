@@ -33,6 +33,8 @@ public class TellCheck {
     static final List<Map<String, byte[]>> got = new ArrayList<Map<String, byte[]>>();
     static volatile Map<String, List<String>> head;
     static volatile String line = "";
+    /** 不为空时，收到请求先卡住不回，用来试「传的过程中取消」 */
+    static volatile java.util.concurrent.CountDownLatch hold, arrived;
 
     static void pack(File f, byte[] data) throws IOException {
         try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(f))) {
@@ -83,6 +85,11 @@ public class TellCheck {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/", new HttpHandler() {
             @Override public void handle(HttpExchange e) throws IOException {
+                java.util.concurrent.CountDownLatch h = hold;
+                if (h != null) {
+                    arrived.countDown();
+                    try { h.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignore) { }
+                }
                 ByteArrayOutputStream o = new ByteArrayOutputStream();
                 InputStream in = e.getRequestBody();
                 byte[] b = new byte[8192];
@@ -120,6 +127,28 @@ public class TellCheck {
         check(send(zip, "200 <html>请先登录 Wi-Fi</html>").contains("拒收"), "被 Wi-Fi 登录页拦住，不会当成发出去了");
         check(send(zip, "200 {\"key\":\"r/别的.zip\"}").contains("拒收"), "回的不是这一份，不当真");
         check(send(zip, "302 ").contains("302"), "叫去别的地址：不跟着走，日志不会送到别处");
+        /* 取消：还没开始传就取消，一个请求都不发；传的过程中取消，马上停，说「已取消」 */
+        Tell.Cancel early = new Tell.Cancel();
+        early.cancel();
+        int before = got.size();
+        String cut0;
+        try { cut0 = "编号 " + Tell.send(zip, early); } catch (IOException e) { cut0 = e.getMessage(); }
+        check(cut0.equals("已取消") && got.size() == before, "还没开始传就取消了：一个请求都不发");
+        hold = new java.util.concurrent.CountDownLatch(1);
+        arrived = new java.util.concurrent.CountDownLatch(1);
+        final Tell.Cancel stop = new Tell.Cancel();
+        final String[] res = new String[1];
+        Thread up = new Thread(new Runnable() { @Override public void run() {
+            try { res[0] = "编号 " + Tell.send(zip, stop); } catch (IOException e) { res[0] = e.getMessage(); }
+        } });
+        up.start();
+        boolean at = arrived.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        Thread.sleep(150);
+        stop.cancel();
+        up.join(5000);
+        hold.countDown();
+        hold = null;
+        check(at && res[0].equals("已取消") && !up.isAlive(), "传的过程中点了取消：马上停，说已取消：" + res[0]);
         s.stop(0);
         check(send(zip).contains("换个网络"), "连不上：叫人换个网络");
         String why = Tell.why(new java.net.UnknownHostException("Unable to resolve host \"up.box.example\": No address")) + Tell.why(new java.net.ConnectException("Failed to connect to up.box.example/115.1.2.3:443")) + Tell.why(new IOException("unexpected end of stream on https://up.box.example/...")) + Tell.why(new IOException());

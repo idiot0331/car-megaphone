@@ -45,6 +45,17 @@ final class Fuse {
         until = Math.max(until, now + ms);
     }
 
+    /** 同一路 PCM 先后播放。声卡可能一次收下好几块，把它们排在这一路的队尾。
+     *  只把队尾交给总保险丝，两路同时响仍然只算一遍。每次打开音轨用一个。 */
+    static final class Stream {
+        private long end;
+
+        void ring(int ms, long now) {
+            end = Math.max(end, now) + ms;
+            Fuse.ring(end - now, now);
+        }
+    }
+
     /** 车外停了，后面没响的不算 */
     static synchronized void quiet(long now) {
         settle(now);

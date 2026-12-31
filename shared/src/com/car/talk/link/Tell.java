@@ -74,8 +74,20 @@ public final class Tell {
         return m.doFinal();
     }
 
+    /** 上报中途用户点了取消：马上停，不再传 */
+    public static final class Cancel {
+        private volatile boolean stop;
+        private volatile HttpURLConnection conn;
+        /** 正在传的话把连接断开，卡在发送或等回答上也停得下来 */
+        public void cancel() { stop = true; HttpURLConnection c = conn; if (c != null) c.disconnect(); }
+        boolean stopped() { return stop; }
+    }
+
     /** @return 编号，像 R1228-7KQM，用户拿它来问 */
-    public static String send(final File zip) throws IOException {
+    public static String send(final File zip) throws IOException { return send(zip, null); }
+
+    /** @param cancel 传的过程中可以取消；空 = 不能取消 */
+    public static String send(final File zip, final Cancel cancel) throws IOException {
         if (!on()) throw new IOException("暂不支持直接上报，可以把日志包发给别人");
         if (zip == null || !zip.isFile()) throw new IOException("日志包不存在，请重新打包");
         if (zip.length() > MOST) throw new IOException("日志包太大，请用「发给别人」");
@@ -84,9 +96,10 @@ public final class Tell {
             if (z.size() == 0) throw new IOException();
         } catch (IOException e) { throw new IOException("日志包不完整，请重新打包"); }
         for (int i = 0; i < 3; i++) {
+            if (cancel != null && cancel.stopped()) throw new IOException("已取消");
             Date now = new Date();
             final String id = "R" + new SimpleDateFormat("MMdd", Locale.US).format(now) + "-" + four(), key = "r/" + new SimpleDateFormat("yyyyMMdd", Locale.US).format(now) + "/" + id + ".zip";
-            if (Net.run(new Net.Job<Boolean>() { @Override public Boolean run() throws IOException { return put(zip, id, key); } })) return id;
+            if (Net.run(new Net.Job<Boolean>() { @Override public Boolean run() throws IOException { return put(zip, id, key, cancel); } })) return id;
         }
         throw new IOException("服务器拒收，请稍后再试");
     }
@@ -99,11 +112,12 @@ public final class Tell {
     }
 
     /** @return false = 这个编号有人用了，换一个 */
-    private static boolean put(File zip, String id, String key) throws IOException {
+    private static boolean put(File zip, String id, String key, final Cancel cancel) throws IOException {
         String cut = "----carmegaphone" + id;
         byte[] head = (field(cut, "key", key) + field(cut, "token", pass) + "--" + cut + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + id + ".zip\"\r\nContent-Type: application/zip\r\n\r\n").getBytes("UTF-8");
         byte[] tail = ("\r\n--" + cut + "--\r\n").getBytes("UTF-8");
         HttpURLConnection c = (HttpURLConnection) new URL(to).openConnection();
+        if (cancel != null) { cancel.conn = c; if (cancel.stopped()) { c.disconnect(); throw new IOException("已取消"); } }
         int code;
         String key2, why;
         try {
@@ -118,9 +132,13 @@ public final class Tell {
             try (OutputStream o = c.getOutputStream(); InputStream in = new FileInputStream(zip)) {
                 byte[] b = new byte[16384];
                 o.write(head);
-                for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+                for (int n; (n = in.read(b)) > 0; ) {
+                    if (cancel != null && cancel.stopped()) throw new IOException("已取消");
+                    o.write(b, 0, n);
+                }
                 o.write(tail);
             } catch (IOException e) {
+                if (cancel != null && cancel.stopped()) throw new IOException("已取消");
                 Log.w("Tell", "没传完: " + why(e));           // 那边没等传完就回绝了，下面看它说什么
             }
             code = c.getResponseCode();
@@ -128,12 +146,17 @@ public final class Tell {
             key2 = r.optString("key");
             why = r.optString("error");
         } catch (javax.net.ssl.SSLException e) {
+            if (cancel != null && cancel.stopped()) throw new IOException("已取消");
             Log.w("Tell", "没连上: " + why(e));
             throw new IOException("连接失败，请检查日期时间或换个网络");
         } catch (IOException e) {
+            if (cancel != null && cancel.stopped()) throw new IOException("已取消");
             Log.w("Tell", "没传上去: " + why(e));
             throw new IOException("上传失败，请换个网络");
-        } finally { c.disconnect(); }
+        } finally {
+            c.disconnect();
+            if (cancel != null && cancel.conn == c) cancel.conn = null;
+        }
         if (code == 200 && key2.equals(key)) return true;          // 被 Wi-Fi 登录页拦住也是 200，要看它是不是真收下了
         Log.w("Tell", "没收下: " + code + " " + why);
         if (code == 614) return false;

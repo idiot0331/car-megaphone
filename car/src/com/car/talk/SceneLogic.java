@@ -80,6 +80,8 @@ final class SceneLogic {
     volatile boolean watch;
 
     private Snap prev;
+    /** 车辆服务短暂中断时，等下一次有效读数再看是否通断电。 */
+    private int lastIgnition = -1;
     /** 断电以后冒出来的挡位，空 = 没有。见 {@link #trust} */
     private String ghost = "";
     /** 什么时候挂的 N，0 = 不在 N，或者已经响过了 */
@@ -111,6 +113,7 @@ final class SceneLogic {
         exitUntil = 0;
         trust(s, prev);
         prev = s;
+        lastIgnition = s.ignition;
         rule.settle(s);
         if (Boolean.TRUE.equals(s.door) || seated(s)) lateUntil = 0;
     }
@@ -165,18 +168,24 @@ final class SceneLogic {
         if (s.gear.length() == 0 || s.gear.equals(ghost)) s.gear = p == null ? "" : p.gear;
     }
 
+    static final class Hits extends ArrayList<String> {
+        /** 自动播放要知道每次通断电，只有场景提示音需要防重。null 表示没有变化。 */
+        Boolean power;
+        @Override public boolean add(String k) { return k != null && super.add(k); }
+    }
+
     /** 送入一次读数，返回这一刻触发的场景，要紧的在前 */
-    synchronized List<String> step(Snap s) {
-        List<String> hits = new ArrayList<String>() {
-            @Override public boolean add(String k) { return k != null && super.add(k); }
-        };
+    synchronized Hits step(Snap s) {
+        Hits hits = new Hits();
         Snap p = prev;
+        int before = p != null && p.ignition >= 0 ? p.ignition : lastIgnition;
+        if (s.ignition >= 0) lastIgnition = s.ignition;
         trust(s, p);
         prev = s;
         remind(s, p, hits);
         if (p == null) {
             if ("P".equals(s.gear)) parkedAt = s.now;
-            if (s.fresh && s.ignition >= 4) hits.add(once("start", s.now, 60000));
+            if (s.fresh && s.ignition >= 4) power(hits, true, s.now);
             return hits;
         }
         shut(s, p, s.locked != null || s.guard != null || explicitLock ? ring(rule.step(s, p, going(), live(), !explicitLock), s.now) : byScreen(s, p), hits);
@@ -209,9 +218,13 @@ final class SceneLogic {
             neutralAt = 0;
             hits.add(once("neutral", s.now, 3000));
         }
-        if (s.ignition >= 4 && p.ignition >= 0 && p.ignition < 4) hits.add(once("start", s.now, 60000));
-        if (s.ignition >= 0 && s.ignition < 4 && p.ignition >= 4) hits.add(once("off", s.now, 10000));
+        if (before >= 0 && s.ignition >= 0 && (before >= 4) != (s.ignition >= 4)) power(hits, s.ignition >= 4, s.now);
         return hits;
+    }
+
+    private void power(Hits hits, boolean on, long now) {
+        hits.power = on;
+        hits.add(on ? once("start", now, 60000) : once("off", now, 10000));
     }
 
     /**

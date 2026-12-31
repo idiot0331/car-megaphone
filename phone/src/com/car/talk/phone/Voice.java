@@ -25,6 +25,7 @@ final class Voice {
     private final Context app;
     private byte[] take = new byte[0];
     private AudioTrack track;
+    private final Object ttsLock = new Object();
     private TextToSpeech tts;
 
     Voice(Context c) { app = c; }
@@ -61,7 +62,12 @@ final class Voice {
     // ---------------------------------------------------------------- 打字念出来
 
     /** 用手机自带的朗读引擎合成。要一两秒，别在界面线程调 */
-    synchronized byte[] speak(String text) throws IOException {
+    byte[] speak(String text) throws IOException {
+        // 合成共用一个引擎和临时文件。退到后台时主线程要能随时停止试听。
+        synchronized (ttsLock) { return synthesize(text); }
+    }
+
+    private byte[] synthesize(String text) throws IOException {
         if (tts == null) {
             final CountDownLatch up = new CountDownLatch(1);
             final int[] st = {TextToSpeech.ERROR};

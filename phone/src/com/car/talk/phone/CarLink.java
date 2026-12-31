@@ -44,6 +44,8 @@ final class CarLink {
         void talkOver(int n, String why);
         /** 车机要手机停下来。why = 为什么，要告诉用户的；空 = 有人在车机上点了停止 */
         void stopAll(String why);
+        /** 主动断开或移除配对，独立的 K 歌话筒也要关 */
+        void disconnected(String why);
         /** 车机上点了「发到手机」，要这边来取日志 */
         void logs();
         /** 车机那边的信号记忆库变了 */
@@ -322,7 +324,11 @@ final class CarLink {
         sp.edit().putString("cars", r.toString()).apply();
         Finder.Car c = car;
         Line l = line;
-        if (c != null && c.id.equals(id) && l != null) l.wire.close();
+        if (c != null && c.id.equals(id)) {
+            if (l != null) l.wire.close();
+            if (GUEST.equals(phase)) phase(NONE, "配对已失效，请重新连接");
+            ear.disconnected("配对已失效，请重新连接");
+        }
     }
 
     // ---------------------------------------------------------------- 给别处用
@@ -426,7 +432,10 @@ final class CarLink {
                     if (o.optBoolean("warn")) ear.warn(o.optString("text")); else ear.toast(o.optString("text"));
                 } else if ("bye".equals(t)) {
                     synchronized (CarLink.this) { want = false; gen++; }        // 车机不要这条连接了，别再自己连回去
-                    phase(o.optBoolean("full") ? GUEST : NONE, o.optString("why"));
+                    boolean guest = o.optBoolean("full");
+                    phase(guest ? GUEST : NONE, o.optString("why"));
+                    if (guest) ear.stopAll(why);      // 主连接被别的手机占着，仍能当话筒
+                    else ear.disconnected(why);
                     return;
                 }
             }

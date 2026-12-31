@@ -137,7 +137,8 @@ final class PhoneLink {
         if (multicast != null && multicast.isHeld()) multicast.release();
         multicast = null;
         Session s = main;
-        if (s != null) s.wire.close();
+        // 只关连接手机会当成临时掉线，常开麦还在录。
+        if (s != null) s.bye("车机关闭了手机连接");
         Sing.get(app).stop("车机断开了连接");
     }
 
@@ -171,16 +172,22 @@ final class PhoneLink {
         Ask a = ask;
         if ("allow".equals(op) && a != null) a.say = 1;
         else if ("deny".equals(op) && a != null) a.say = -1;
-        else if ("kick".equals(op)) { Session s = main; if (s != null) s.bye("车机断开了连接"); }
+        else if ("kick".equals(op)) { Session s = main; if (s != null) disconnect(s.id, "车机断开了连接"); }
         else if ("forget".equals(op)) {
             JSONArray r = new JSONArray(), all = phones();
             for (int i = 0; i < all.length(); i++) if (!all.getJSONObject(i).getString("id").equals(id)) r.put(all.getJSONObject(i));
             Set<String> m = minds();
             m.remove(id);
             book.edit().putString("list", r.toString()).putStringSet("minds", m).apply();
-            Session s = main;
-            if (s != null && s.id.equals(id)) s.bye("车机已移除这台手机，请重新配对");
+            disconnect(id, "车机已移除这台手机，请重新配对");
         }
+    }
+
+    /** 话筒单独连，访客甚至没有主连接。只关这台手机的，别的还能唱。 */
+    private void disconnect(String id, String why) {
+        Sing.get(app).op("drop", 0, id);
+        Session s = main;
+        if (s != null && s.id.equals(id)) s.bye(why);
     }
 
     /** 状态签名的一部分：手机来了走了、要不要点允许，变了界面就重拉 */

@@ -102,7 +102,6 @@ public class TalkHost {
         CabinAudio.init(app, sp.getBoolean("cabin_fix", false));
         ChannelStore.init(app);
         UsbSpeaker.get(app);
-        UsbSpeaker.onChanged = new Runnable() { @Override public void run() { repaint(); } };
         Tell.load(app);
         loadSettings();
         lib = new SoundLib(app);
@@ -117,6 +116,7 @@ public class TalkHost {
         }
         rec = RecShout.get(app);
         music = MusicEngine.get(app);
+        UsbSpeaker.onChanged = new Runnable() { @Override public void run() { music.usbChanged(); repaint(); } };
         howl = Howl.get(app);
         uploader = new UploadServer(app, lib);
         update = new Update(app, "car", new Update.Ear() {
@@ -823,7 +823,7 @@ public class TalkHost {
             case "/api/music":
                 music.lib.look();
                 if (musicOn()) music.warm();
-                return sync(musicJson(b.optBoolean("list", true)));
+                return sync(musicJson(b));
             case "/api/sing": {
                 String why = Sing.get(app).op(b.optString("op"), b.optInt("v"), b.optString("id"));
                 return sync(why == null ? ok() : errObj(why));
@@ -1460,12 +1460,17 @@ public class TalkHost {
             u.setPicked(b.optString("id"));
             stopAll();
         } else if ("test".equals(op)) {
-            if (u.device() == null) return errObj("未检测到 USB 声卡，请插到车机 USB 数据口");
+            final android.media.AudioDeviceInfo dev = u.device();
+            if (dev == null) return errObj("未检测到 USB 声卡，请插到车机 USB 数据口");
+            if (SAND.equals(mode)) return errObj("正在演练，请先关闭演练模式");
             stopCabin();
+            final int seq = cabinSeq;
             new Thread(new Runnable() {
                 @Override public void run() {
                     Clip c = BuiltinSounds.test();
-                    UsbSpeaker.get(app).testOnce(Render.out(c, WavUtil.effectiveSfxLevel(), Clip.MASTER), Clip.MASTER);
+                    UsbSpeaker.playOnDevice(dev, Render.out(c, WavUtil.effectiveSfxLevel(), Clip.MASTER), Clip.MASTER, new LocalSpeaker.CancelCheck() {
+                        @Override public boolean isCancelled() { return seq != cabinSeq || SAND.equals(mode); }
+                    });
                 }
             }, "usb-test").start();
         }
@@ -1559,10 +1564,13 @@ public class TalkHost {
         return a;
     }
 
-    private JSONObject musicJson(boolean list) throws Exception {
+    private JSONObject musicJson(JSONObject b) throws Exception {
         JSONObject o = ok().put("play", music.json());
         o.put("scanned", music.lib.everScanned()).put("sing", Sing.get(app).json()).put("stage", Stage.get().json());
-        if (list) o.put("list", music.lib.json());
+        // 两次轮询之间可能已经找完，按上次收到歌单的版本补发。旧版手机只认 list。
+        long seq = music.lib.scanSeq();
+        o.put("scanSeq", seq);
+        if (b.optBoolean("list", true) || b.optLong("scanSeq", seq) != seq) o.put("list", music.lib.json());
         return o;
     }
 

@@ -557,6 +557,7 @@ final class Howl {
         ExtPlayer.get().stop(400);
         TalkHost.get(app).watch();
         AudioTrack t = LocalSpeaker.openUsb(RATE, AudioFormat.CHANNEL_OUT_STEREO, 200, dev);
+        Fuse.Stream sound = new Fuse.Stream();
         t.play();
         usbLoud = true;
         try {
@@ -575,6 +576,7 @@ final class Howl {
                     if (n == 0) SystemClock.sleep(2);
                     else off += n;
                 }
+                if (off == b.length && LiveTalk.heard(b)) sound.ring(PART * 1000 / RATE, Fuse.now());
             }
             if (TalkHost.isSandbox() && player == Thread.currentThread()) stopping = true;
         } finally {

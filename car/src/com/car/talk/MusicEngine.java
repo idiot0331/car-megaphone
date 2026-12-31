@@ -67,10 +67,8 @@ final class MusicEngine {
     private volatile int gen = 0;
     private final Object outLock = new Object();
 
-    /** 车外最多连着放多久；停下来歇够这么久，才重新算起 */
-    static int MOST_MS = 1800000, REST_MS = 120000;
-    /** 车外从什么时候起一直在放、最近一次停下来是什么时候，Fuse.now 的钟 */
-    private volatile long loudAt, quietAt;
+    /** 只在 h 上开始和停止计时，避免上一个通道收尾时改掉新歌的时间。 */
+    private final MusicLimit limit = new MusicLimit();
 
     private volatile int level;
     private volatile Thread probing;
@@ -111,6 +109,32 @@ final class MusicEngine {
     /** 车外这会儿归歌用：走 QNX 通道时喊话、音效要叠到歌上；走 USB 声卡时系统自动混音，无需叠轨 */
     boolean claims() { return outside && !usbMode && (playing || loading) && !TalkHost.isSandbox(); }
 
+    /** 这首仍在用 USB。拔卡后即使已没有车外通道，跟唱也得等播放线程处理完再换路。 */
+    boolean usb() { return outside && usbMode && (playing || loading); }
+
+    int usbDeviceId() {
+        Deck d = deck;
+        return d == null || d.usbOut == null ? -1 : d.usbOut.getId();
+    }
+
+    void usbChanged() {
+        h.post(new Runnable() { @Override public void run() { pauseIfUsbChanged(); } });
+    }
+
+    /** 解码报错、放完和拔卡回调可能前后脚到。先关跟唱麦，再停伴奏，避免人声自动转到别的喇叭。 */
+    private boolean pauseIfUsbChanged() {
+        if (!usb()) return false;
+        android.media.AudioDeviceInfo device = UsbSpeaker.activeDevice();
+        if (device != null && device.getId() == usbDeviceId()) return false;
+        Sing.get(app).stopFollowing(Sing.CARD_GONE);
+        pausedByFocus = hush = false;
+        pausedMs = posMs();
+        drop();
+        playing = loading = false;
+        error = "USB 声卡已变更，请确认输出设备后继续播放";
+        return true;
+    }
+
     void play(final String id) {
         h.post(new Runnable() {
             @Override public void run() {
@@ -126,7 +150,7 @@ final class MusicEngine {
         h.post(new Runnable() {
             @Override public void run() {
                 pausedByFocus = false;
-                if (playing) doPause();
+                if (playing || loading) doPause();
                 else if (track != null) resume();
                 else {
                     MusicLib.Track t = next(null);
@@ -345,7 +369,13 @@ final class MusicEngine {
         @Override public void redo(Deck d, int at) { MusicOut o = out; if (d == deck && o != null) o.redo(at); }
         @Override public void over(final Deck d) { h.post(new Runnable() { @Override public void run() { if (d == deck && playing) songEnd(); } }); }
         @Override public void bad(final Deck d, final String why) {
-            h.post(new Runnable() { @Override public void run() { if (d != deck) return; pausedMs = posMs(); drop(); playing = loading = false; error = why; } });
+            h.post(new Runnable() { @Override public void run() {
+                if (d != deck || pauseIfUsbChanged()) return;
+                pausedMs = posMs();
+                drop();
+                playing = loading = false;
+                error = why;
+            } });
         }
     };
 
@@ -364,6 +394,7 @@ final class MusicEngine {
 
     /** 收掉正在放的 */
     private void drop() {
+        stopClock();
         gen++;
         Deck d = deck;
         deck = null;
@@ -377,13 +408,9 @@ final class MusicEngine {
         outside = wide();
         android.media.AudioDeviceInfo usbDev = outside ? UsbSpeaker.activeDevice() : null;
         usbMode = usbDev != null;
-        playing = false;
+        playing = loading = false;
         error = outError = "";
-        long rest = !outside || quietAt - loudAt < MOST_MS ? 0 : quietAt + REST_MS - Fuse.now();
-        if (rest > 0) {
-            error = "连续播放太久，请 " + (rest + 999) / 1000 + " 秒后再放";
-            return;
-        }
+        if (cooling(Fuse.now())) return;
         loading = true;
         if (track == null || !t.id.equals(track.id)) {
             words = null;
@@ -403,13 +430,20 @@ final class MusicEngine {
             trim();
             sp.edit().putString("music_last", t.id).apply();
             if (!usbMode) requestFocus();
+            d.start();
             if (outside && !usbMode) out(g, d);
             else {
+                if (usbMode) {
+                    // 找文件、打开解码器期间可能已经到点或换卡。出声前再核对一次。
+                    if (pauseIfUsbChanged()) return;
+                    long now = Fuse.now();
+                    if (cooling(now)) { drop(); loading = false; return; }
+                    startClock(now);
+                }
                 d.play();
                 h.removeCallbacks(polite);
                 if (!usbMode) h.postDelayed(polite, 300);
             }
-            d.start();
             if (!outside || usbMode) h.post(new Runnable() {
                 @Override public void run() {
                     if (g != gen || !loading) return;
@@ -434,8 +468,13 @@ final class MusicEngine {
 
     private void resume() {
         Deck d = deck;
-        if (d == null || outside != wide() || outside && !usbMode) { open(track, pausedMs); return; }
-        if (!usbMode) requestFocus();
+        android.media.AudioDeviceInfo usbDev = outside ? UsbSpeaker.activeDevice() : null;
+        /* 歇着的时候 USB 声卡换了、拔了或关了，接着放要按现在的声卡重开 */
+        if (d == null || outside != wide() || outside && (!usbMode || usbDev == null || usbDeviceId() != usbDev.getId())) { open(track, pausedMs); return; }
+        long now = Fuse.now();
+        if (cooling(now)) return;
+        error = "";
+        if (usbMode) startClock(now); else requestFocus();
         d.play();
         playing = true;
         hush = false;
@@ -454,18 +493,56 @@ final class MusicEngine {
     };
 
     private void doPause() {
+        if (pauseIfUsbChanged()) return;
         pausedMs = posMs();
         if (outside && !usbMode || loading) drop();
-        else { Deck d = deck; if (d != null) d.pause(); }
+        else {
+            Deck d = deck;
+            if (d != null) d.pause();
+            stopClock();
+        }
         playing = false;
         loading = false;
     }
 
     private void songEnd() {
+        if (pauseIfUsbChanged()) return;
         playing = false;
         pausedMs = 0;
         MusicLib.Track n = next(track);
         if (n != null) open(n, 0); else drop();
+    }
+
+    private static String restMessage(long rest) {
+        return "连续播放太久，请 " + (rest + 999) / 1000 + " 秒后再放";
+    }
+
+    /** 重开和原地续播都先过这一关，车内播放不受限制。 */
+    private boolean cooling(long now) {
+        long rest = outside ? limit.rest(now) : 0;
+        if (rest == 0) return false;
+        error = restMessage(rest);
+        return true;
+    }
+
+    private final Runnable cutoff = new Runnable() {
+        @Override public void run() {
+            if (!outside || !playing && !loading) return;
+            pausedByFocus = hush = false;
+            doPause();
+            Log.w(TAG, "车外连着放歌到头了，停");
+            TalkHost.get(app).warn("已连续放歌 " + MusicLimit.MOST_MS / 60000 + " 分钟，自动停止。请过一会儿再放");
+        }
+    };
+
+    private void startClock(long at) {
+        h.removeCallbacks(cutoff);
+        h.postDelayed(cutoff, Math.max(0, limit.start(at) - (Fuse.now() - at)));
+    }
+
+    private void stopClock() {
+        h.removeCallbacks(cutoff);
+        limit.stop(Fuse.now());
     }
 
     private void requestFocus() {
@@ -520,11 +597,18 @@ final class MusicEngine {
                     out = o = Boolean.FALSE.equals(ExtStream.rewriteOk) ? new PieceOut(m, at) : new ExtStream(m, at);
                     o.open();
                     if (g != gen) break;
+                    final long launchAt = Fuse.now();
+                    long rest = limit.rest(launchAt);
+                    if (rest > 0) { fail(g, restMessage(rest)); return; }
                     o.launch();
                     up = System.currentTimeMillis();
-                    if (loudAt == 0 || Fuse.now() - quietAt > REST_MS) loudAt = Fuse.now();
                     outOn = true;
-                    if (g == gen) { loading = false; playing = true; }
+                    h.post(new Runnable() { @Override public void run() {
+                        if (g != gen) return;
+                        loading = false;
+                        playing = true;
+                        startClock(launchAt);
+                    } });
                     boolean over = watch(g, o, m, d);
                     at = o.heardByte();
                     if (over) return;
@@ -540,7 +624,6 @@ final class MusicEngine {
                     outOn = false;
                     out = null;
                     if (o != null) o.stop();
-                    if (up > 0) quietAt = Fuse.now();
                 }
                 if (g != gen) return;
                 /* 连着断三次就不再试 */
@@ -569,12 +652,6 @@ final class MusicEngine {
             }
             if (System.currentTimeMillis() < check) continue;
             check = System.currentTimeMillis() + 4000;
-            if (Fuse.now() - loudAt > MOST_MS) {
-                Log.w(TAG, "车外连着放歌到头了，停");
-                pause();
-                TalkHost.get(app).warn("已连续放歌 " + MOST_MS / 60000 + " 分钟，自动停止。请过一会儿再放");
-                return true;
-            }
             if (!o.checkAlive() && g == gen) return false;
         }
         return true;

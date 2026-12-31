@@ -45,6 +45,7 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     private static final long SETTLED_MS = 20000;
 
     interface Listener {
+        void power(boolean on);
         void fired(List<String> scenes);
         /** 开着的那几处变了；waiting = 刚锁了车，正等着看关没关好 */
         void open(List<String> parts, boolean waiting);
@@ -550,7 +551,8 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
             logic.powerSure = true;
             sp.edit().putBoolean("saw_off", true).apply();
         }
-        List<String> hits = logic.step(s);
+        SceneLogic.Hits hits = logic.step(s);
+        if (hits.power != null) to.power(hits.power);
         tellOpen(s.open);
         /* 车开走过，上一次锁车就翻篇了。锁车时车外日志可能断过，不清掉的话下次锁车会被当成重复的 */
         if (s.kmh > 5) {

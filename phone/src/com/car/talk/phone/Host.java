@@ -108,7 +108,7 @@ final class Host {
                 return ok();
             }
             case "me/cancel": hub.link.cancelPair(); return ok();
-            case "me/leave": hub.singer.on(false); hub.talker.always(false); hub.link.close(); return ok();
+            case "me/leave": hub.quit(); return ok();
             case "me/forget": hub.link.forget(b.optString("id")); return ok();
             /* K 歌话筒：on 开关，to 声音从哪里出来（in 总在车内 / song 跟着歌），vol 话筒音量 */
             case "me/sing": {

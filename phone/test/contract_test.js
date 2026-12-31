@@ -85,6 +85,15 @@ check(up.length >= 5 && !lack(up, heard(pl)).length, '手机发的车机都认�
 /* pong 不用专门认：收到任何东西都算车机还在 */
 check(down.length >= 5 && !lack(down, heard(cl).concat('pong')).length, '车机发的手机都认得', lack(down, heard(cl).concat('pong')).join(' ') || down.join(' '));
 
+/* 主连接与 K 歌话筒各走一条线。临时掉线可以重连，明确断开要把两条都关掉。 */
+const linkStop = pl.slice(pl.indexOf('private void stop()'), pl.indexOf('JSONObject json()'));
+check(linkStop.includes('s.bye(') && linkStop.includes('Sing.get(app).stop('), '关闭「允许手机连接」要通知主连接并关掉所有话筒');
+const linkDrop = pl.slice(pl.indexOf('void op('), pl.indexOf('int sig()'));
+check(linkDrop.includes('disconnect(s.id,') && linkDrop.includes('disconnect(id,') && linkDrop.includes('.op("drop", 0, id)') && linkDrop.includes('s.id.equals(id)') && !linkDrop.includes('.stop('), '断开和移除都只关对应手机的话筒，访客没有主连接也能移除');
+const bye = cl.slice(cl.indexOf('"bye".equals(t)'), cl.indexOf('void call(String path, JSONObject body, final Reply'));
+check(bye.includes('GUEST') && bye.includes('ear.stopAll(') && bye.includes('else ear.disconnected(') && /void disconnected\(String why\)\s*\{\s*singer\.on\(false\);\s*stopAll\(why\)/.test(java.Hub), '主动断开同时关喊话和 K 歌，访客仍可唱歌');
+check(cl.slice(cl.indexOf('void forget('), cl.indexOf('boolean on()')).includes('ear.disconnected(') && /case "me\/leave": hub\.quit\(\)/.test(java.Host), '手机自己断开、移除配对也要关麦');
+
 /* 传文件：手机会传、会取的种类，车机都得会 */
 const pf = carJava('PhoneFiles'), puts1 = [...new Set(all(/\bsend:(\w+)'/g, ui).concat(all(/\bsend\('(\w+)'\)/g, ui), all(/\.blob\([^;]*?"(\w+)" : "\w+"/g, java.Host), all(/\.blob\([^;]*?" *: "(\w+)"/g, java.Host), all(/j\.kind = oldCar\(\) \? "\w+" : "(\w+)"/g, java.Files), all(/j\.kind = "(bg)"/g, java.Files)))];
 check(puts1.length >= 8 && puts1.every(k => pf.includes('case "' + k + '":')), '手机会传的车机都会收', puts1.filter(k => !pf.includes('case "' + k + '":')).join(' ') || puts1.join(' '));

@@ -2,6 +2,7 @@ package com.car.talk;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTimestamp;
@@ -93,6 +94,8 @@ final class Sing {
     private int last;
     private DatagramSocket air;
     private volatile Thread mixer, router;
+    /** 最后一支话筒刚走又连上，等旧线程收掉输出再开新的一路。 */
+    private final Object routeLock = new Object();
     private volatile int vol, echo, song, outMs;
     /** 正在打电话，不出声 */
     private volatile boolean call;
@@ -149,6 +152,16 @@ final class Sing {
 
     /** 全都关掉 */
     void stop(String why) { for (Mic m : mics) m.bye(why); }
+
+    static final String CARD_GONE = "USB 声卡已变更，请确认输出设备后重新开麦";
+
+    /** 声卡拔出时先从混音中摘掉跟唱麦，再异步通知手机。只在车内唱的继续用。 */
+    synchronized void stopFollowing(String why) {
+        for (Mic m : mics) if (m.song) {
+            remove(m);
+            m.bye(why);
+        }
+    }
 
     // ---------------------------------------------------------------- 话筒来了
 
@@ -221,7 +234,7 @@ final class Sing {
         Thread t = new Thread(new Runnable() { @Override public void run() { mix(); } }, "sing-out");
         mixer = t;
         t.start();
-        t = new Thread(new Runnable() { @Override public void run() { route(); } }, "sing-road");
+        t = new Thread(new Runnable() { @Override public void run() { synchronized (routeLock) { route(); } } }, "sing-road");
         router = t;
         t.start();
         /* Wi-Fi 省电时要隔几十毫秒才收一次，人声一顿一顿的 */
@@ -380,61 +393,112 @@ final class Sing {
 
     /** 没放歌、自己开的那一路；上一次有人声是什么时候 */
     private volatile Road road;
+    /** 车外走 USB 声卡时，人声也写到 USB 声卡上（系统会和歌混在一起） */
+    private volatile UsbSpeaker.Stream usbOut;
+    /** USB 声卡上正有人单独在唱（没放歌） */
+    private volatile boolean usbSolo;
     private volatile long sung;
     /** 没放歌，正有人往车外唱 */
-    boolean loud() { return road != null && SystemClock.elapsedRealtime() - sung < 1000; }
+    boolean loud() { return (road != null || usbSolo && usbOut != null) && SystemClock.elapsedRealtime() - sung < 1000; }
+
+    /** 停掉 USB 声卡上的人声 */
+    private void closeUsb() {
+        usbSolo = false;
+        UsbSpeaker.Stream s = usbOut;
+        usbOut = null;
+        if (s != null) s.stop();
+    }
 
     /** 放着歌的时候由歌来取；别的时候在这里取，自己送过去 */
     private void route() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         MusicEngine music = MusicEngine.get(app);
         TalkHost host = TalkHost.get(app);
+        Fuse.Stream usbVoice = new Fuse.Stream();
+        UsbSpeaker.VoiceCard card = new UsbSpeaker.VoiceCard();
         long due = 0, again = 0;
         for (int turn = 0; router == Thread.currentThread(); turn++) {
-            /* 歌换了一边，跟着换 */
-            boolean wide = music.wide();
-            for (Mic m : mics) if (m.far != (m.song && wide)) synchronized (m) { m.far = !m.far; m.in.reset(); m.ms = 0; }
+            /* 睡醒再看声卡，不能拿上一帧的设备送这一帧。 */
+            long wait = due - SystemClock.elapsedRealtime();
+            if (wait > 0) SystemClock.sleep(wait);
+            if (router != Thread.currentThread()) break;
             long now = SystemClock.elapsedRealtime();
-            boolean on = music.claims(), quick = music.quick();
+            boolean on = music.claims(), quick = on && music.quick(), usbSong = music.usb();
+            AudioDeviceInfo dev = on ? null : UsbSpeaker.activeDevice();
+            int deviceId = dev == null ? -1 : dev.getId();
+            UsbSpeaker.VoiceRoute route = UsbSpeaker.voiceRoute(on, usbSong, music.usbDeviceId(), deviceId);
+            /* 没放歌、歌暂停着的时候拔了卡，也关掉跟唱麦。要在换路之前，不然人声会漏到别的喇叭 */
+            if (card.lost(route, on || usbSong, out(), deviceId)) {
+                closeUsb();
+                stopFollowing(CARD_GONE);
+                host.notice(CARD_GONE);
+                continue;
+            }
+            /* 拔卡后等播放线程处理，期间跟唱麦也不能短暂切回车内。 */
+            boolean wide = route == UsbSpeaker.VoiceRoute.WAIT || music.wide();
+            for (Mic m : mics) if (m.far != (m.song && wide)) synchronized (m) { m.far = m.song && wide; m.in.reset(); m.ms = 0; }
             /* 没放歌的时候给别的让路：有人在喊话，车外正放着声浪、场景音、点的句子。马上停，也不另开一路去打断它们 */
-            boolean way = !on && (BallTalk.isLive() || Howl.get(app).outside() || ExtPlayer.get().busy());
-            int late = quick ? music.lateness() : road != null ? road.late() : 1200;
+            boolean way = !on && !usbSong && (BallTalk.isLive() || Howl.get(app).outside() || ExtPlayer.get().busy());
+            boolean skip = !out() || quick || way || route == UsbSpeaker.VoiceRoute.WAIT;
+            /* 切路先丢掉旧路上还没送出的帧，USB 换卡也要重开。 */
+            if (road != null && (skip || route != UsbSpeaker.VoiceRoute.ROAD)) {
+                road.close(way || !wide || route != UsbSpeaker.VoiceRoute.ROAD);
+                road = null;
+            }
+            if (usbOut != null && (skip || !route.keepUsb(usbOut.deviceId(), deviceId))) closeUsb();
+            UsbSpeaker.Stream u = usbOut;
+            int ul = u != null ? u.late() : -1;
+            int late = quick ? music.lateness() : ul > 0 ? ul : road != null ? road.late() : 1200;
             if (turn % 5 == 0) for (Mic m : mics) if (m.far) m.ms += (m.age + m.road + m.in.depth() + late - m.ms) / (m.ms == 0 ? 1 : 4);
-            if (!out() || quick || way) {
-                if (road != null) { road.close(way); road = null; }
+            if (skip) {
                 due = 0;
                 SystemClock.sleep(50);
                 continue;
             }
             if (now - due > 500) due = now;
-            if (due > now) SystemClock.sleep(due - now);
             due += ExtStream.BLK_MS;
             byte[] b = next();
             if (b == null) continue;
             boolean voice = LiveTalk.heard(b);
             /* 没放歌，唱多久没有尽头，手机又可能挨着喇叭绕成一圈：和一直开着的麦克风一样，响到头就关，要人再点一次 */
-            if (!on && voice && now > again && Fuse.heat(Fuse.now()) >= Fuse.LOOP_MS) {
+            if (!on && !usbSong && voice && now > again && Fuse.heat(Fuse.now()) >= Fuse.LOOP_MS) {
                 if (road != null) { road.close(true); road = null; }
+                closeUsb();
                 again = now + 5000;
                 for (Mic m : mics) if (m.far) m.bye(Fuse.HOT);
                 host.warn(Fuse.HOT);
                 continue;
             }
             if (voice) {
-                if (!on && now - sung > 1000) host.watch();
+                if (!on && !usbSong && now - sung > 1000) host.watch();
                 sung = now;
             }
-            if (road != null && (on || now - sung > 10000 || !road.push(b, voice))) {
-                road.close(false);
-                if (road.bad) { again = now + 8000; host.notice("连不上车外喇叭"); }
-                road = null;
-            }
-            if (on) music.voice(b, voice, false);
-            else if (road == null && voice && now > again) (road = new Road()).push(b, true);
+            if (route == UsbSpeaker.VoiceRoute.MIX) music.voice(b, voice, false);
+            else if (route == UsbSpeaker.VoiceRoute.USB) {
+                if (usbOut != null && now - sung > 10000) closeUsb();
+                if (usbOut == null && voice && now > again) {
+                    try { usbOut = new UsbSpeaker.Stream(dev, LiveTalk.SAMPLE_RATE, 140); }
+                    catch (RuntimeException e) { Log.w(TAG, "USB 声卡打不开: " + e.getMessage()); again = now + 8000; host.notice("连不上 USB 声卡"); }
+                }
+                UsbSpeaker.Stream s = usbOut;
+                if (s != null) {
+                    usbSolo = !usbSong;
+                    /* 没放歌时和走原车通道一样记在保险丝上，响够一分钟就关 */
+                    if (!usbSong && voice) usbVoice.ring(ExtStream.BLK_MS, Fuse.now());
+                    s.write(b);
+                }
+            } else if (road != null) {
+                if (now - sung > 10000 || !road.push(b, voice)) {
+                    road.close(false);
+                    if (road.bad) { again = now + 8000; host.notice("连不上车外喇叭"); }
+                    road = null;
+                }
+            } else if (voice && now > again) (road = new Road()).push(b, true);
         }
         Road r = road;
         road = null;
-        if (r != null) r.close(false);
+        if (r != null) r.close(!music.wide() || music.claims() || music.usb() || UsbSpeaker.isUsbReady());
+        closeUsb();
     }
 
     /** 没放歌的时候，往车外的一条路。接通要一会儿，先攒着，第一句不丢 */
@@ -458,9 +522,10 @@ final class Sing {
             LiveTalk t = new LiveTalk(true, true);
             try {
                 t.start();
+                if (drop) return;
                 t.rouse(ExtPlayer.get().humReady());
                 talk = t;
-                for (Object[] o; (o = q.take())[0] != END; ) t.push((byte[]) o[0], LiveTalk.SAMPLE_RATE, (Boolean) o[1]);
+                for (Object[] o; (o = q.take())[0] != END && !drop; ) t.push((byte[]) o[0], LiveTalk.SAMPLE_RATE, (Boolean) o[1]);
             } catch (Exception e) {
                 Log.w(TAG, "往车外唱断了: " + e.getMessage());
                 bad = true;

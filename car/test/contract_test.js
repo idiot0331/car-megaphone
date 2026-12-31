@@ -158,6 +158,23 @@ const noted = Object.keys(java).map(k => [k, java[k].replace(/\/\*[\s\S]*?\*\/|\
 check(speaks.join() === 'LocalSpeaker' && !hasty.length && ['Howl', 'Sing', 'Deck'].every(k => /LocalSpeaker\.open\(/.test(java[k])), '车里的声音都从同一处打开，和放歌一个出口，不用低延迟', speaks.concat(hasty).join(' '));
 check(/Math\.max\(ms, 100\)/.test(java.LocalSpeaker) && /setUsage\(AudioAttributes\.USAGE_MEDIA\)\.setContentType\(AudioAttributes\.CONTENT_TYPE_MUSIC\)/.test(java.LocalSpeaker), '当成音乐放：缓冲不小于 100 毫秒');
 
+console.log('== 车外播放保护');
+const engine = java.MusicEngine;
+const opening = engine.slice(engine.indexOf('private void open('), engine.indexOf('private void resume('));
+const resuming = engine.slice(engine.indexOf('private void resume('), engine.indexOf('private final Runnable polite'));
+check([opening, resuming].every(s => /cooling\(now\)[\s\S]*startClock\(now\)[\s\S]*d\.play\(\)/.test(s)) &&
+  /o\.open\(\)[\s\S]*limit\.rest\([\s\S]*o\.launch\(\)/.test(engine), 'USB 开歌、续播和原车连接就绪后，出声前都检查冷却');
+const unplug = engine.slice(engine.indexOf('private boolean pauseIfUsbChanged('), engine.indexOf('void play(final String id)'));
+check(java.TalkHost.includes('music.usbChanged()') && /stopFollowing\([\s\S]*drop\(\)/.test(unplug) &&
+  /void stopFollowing\([^}]*if \(m\.song\)[^}]*remove\(m\)/.test(java.Sing), '拔卡先摘除跟唱麦再停歌，独立车内麦保留');
+const routing = java.Sing.slice(java.Sing.indexOf('private void route('), java.Sing.indexOf('private static final class Road'));
+check(/card\.lost\([^{]*\{\s*closeUsb\(\);\s*stopFollowing\([\s\S]*?continue;[\s\S]*?m\.far = m\.song && wide/.test(routing), '没放歌时拔卡也先关跟唱麦，再换路');
+check(/void farUsb\(\)[\s\S]*new Fuse\.Stream\(\)[\s\S]*sound\.ring\(/.test(java.Howl) &&
+  /!usbSong && voice\) usbVoice\.ring\(/.test(java.Sing), 'USB 声浪和独唱按写入队列累计响声时长');
+const usbTest = java.TalkHost.slice(java.TalkHost.indexOf('private JSONObject usbOp('), java.TalkHost.indexOf('private void channelChanged('));
+check(/playOnDevice\([\s\S]*seq != cabinSeq \|\| SAND\.equals\(mode\)/.test(usbTest) &&
+  /for \(int off[^}]*cancel\.isCancelled\(\)[^}]*s\.write\(part\)/.test(java.UsbSpeaker), 'USB 测试音播放中能随时停止，进入演练模式也停止');
+
 console.log('== 页面');
 const twin = require('../../tools/dups.js')({back, learn, mind, auto, home, guide, credit, jig, song, dash, rev, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));

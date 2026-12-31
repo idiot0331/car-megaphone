@@ -151,11 +151,10 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
         }, "leave").start();
     }
 
-    /** 从最近任务里划掉了 */
+    /** 主动断开或从最近任务里划掉了 */
     void quit() {
         singer.on(false);
-        talker.always(false);
-        talker.hold(false, true);
+        hush();
         link.close();
     }
 
@@ -222,7 +221,11 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
 
     @Override public void stopAll(String why) {
         if (talker.on()) { if (why.length() > 0) warn(why); else toast("车机停止了播放"); }
-        talker.always(false);
-        talker.hold(false, true);
+        hush();
+    }
+
+    @Override public void disconnected(String why) {
+        singer.on(false);
+        stopAll(why);
     }
 }
