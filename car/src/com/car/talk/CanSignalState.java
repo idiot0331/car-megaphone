@@ -121,12 +121,20 @@ final class CanSignalState {
         return raw * r.scale + r.offset;
     }
 
+    private volatile boolean online;
+
+    void setOnline(boolean on) { online = on; }
+
     private boolean usable(int slot, long monoMs) {
         CarFile.FcanRule r = rules[slot];
         if (!valid[slot] || Double.isNaN(lastVal[slot])) return false;
-        if (!r.keepOff && !awake) return false;
-        long dt = monoMs - lastRxMono[slot];
-        return dt >= 0 && dt <= r.staleMs;
+        if (!online) return false;                       // 连接未建立或断线：没有初始快照，一律无效
+        if (!r.keepOff && !awake) return false;          // 断电过渡后非安防信号不再使用
+        if (r.staleMs > 0) {                             // 显式要求心跳时限的信号才按窗口判新鲜度
+            long dt = monoMs - lastRxMono[slot];
+            if (dt < 0 || dt > r.staleMs) return false;
+        }
+        return true;
     }
 
     /** 取某信号当前新鲜物理值，过期或断电不可用返回 null */
@@ -174,7 +182,7 @@ final class CanSignalState {
     synchronized float speedKmh(long monoMs, long maxAgeMs) {
         for (int i = 0; i < rules.length; i++) {
             if ("speed".equals(rules[i].live) && usable(i, monoMs)) {
-                if (monoMs - lastRxMono[i] <= maxAgeMs) return (float) lastVal[i];
+                if (rules[i].staleMs == 0 || monoMs - lastRxMono[i] <= maxAgeMs) return (float) lastVal[i];
             }
         }
         return -1f;
@@ -184,6 +192,18 @@ final class CanSignalState {
     int gasPct(long monoMs) {
         for (int i = 0; i < rules.length; i++) {
             if ("gas".equals(rules[i].live) && usable(i, monoMs)) return percent(lastVal[i]);
+        }
+        return -1;
+    }
+
+    /** 第一个 live="brake" 的刹车开关（0 松开、1 踩下），不新鲜或未连上返回 -1 */
+    int brakeSwitch(long monoMs) {
+        for (int i = 0; i < rules.length; i++) {
+            if ("brake".equals(rules[i].live) && usable(i, monoMs)) {
+                double v = lastVal[i];
+                if (v == 0) return 0;
+                if (v == 1) return 1;
+            }
         }
         return -1;
     }

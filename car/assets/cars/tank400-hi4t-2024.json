@@ -87,11 +87,21 @@
     {"key": "car.basic.avg_fuel_consumption", "show": "能耗", "unit": "L/100km", "min": 0, "max": 99, "period": 20000}
   ],
   "fcan": [
-    {"id": 26935984, "what": "hood", "on": "1", "off": "0", "stale": 8000, "period": 100, "keepOff": true},
-    {"id": 17915648, "what": "rpm", "scale": 0.125, "stale": 2000, "period": 100},
-    {"id": 6317952, "live": "gas", "scale": 0.3937, "stale": 1500, "period": 100},
-    {"id": 57745280, "show": "水温", "unit": "℃", "scale": 0.75, "offset": -48, "stale": 5000, "period": 500},
-    {"id": 37115776, "show": "变速箱油温", "unit": "℃", "scale": 1, "offset": -40, "stale": 5000, "period": 500}
+    {"id": 26935984, "what": "hood", "on": "1", "off": "0", "period": 100, "keepOff": true},
+    {"id": 51970800, "what": "trunk", "on": "1", "off": "0", "keepOff": true},
+    {"id": 17915648, "what": "rpm", "scale": 0.125, "period": 100},
+    {"id": 6317952, "live": "gas", "scale": 0.3937, "period": 100},
+    {"id": 27001616, "live": "brake"},
+    {"id": 57745280, "show": "水温", "unit": "℃", "scale": 0.75, "offset": -48, "period": 500},
+    {"id": 37115776, "show": "变速箱油温", "unit": "℃", "scale": 1, "offset": -40, "period": 500},
+    {"id": 60098432, "show": "左前胎压", "unit": "kPa", "scale": 1.3725},
+    {"id": 60102528, "show": "右前胎压", "unit": "kPa", "scale": 1.3725},
+    {"id": 60106624, "show": "左后胎压", "unit": "kPa", "scale": 1.3725},
+    {"id": 60110720, "show": "右后胎压", "unit": "kPa", "scale": 1.3725},
+    {"id": 60100480, "show": "左前胎温", "unit": "℃", "scale": 1, "offset": -50},
+    {"id": 60104576, "show": "右前胎温", "unit": "℃", "scale": 1, "offset": -50},
+    {"id": 60108672, "show": "左后胎温", "unit": "℃", "scale": 1, "offset": -50},
+    {"id": 60112768, "show": "右后胎温", "unit": "℃", "scale": 1, "offset": -50}
   ],
   "noise": ["VehLgtAccel", "onBroadcast msg_code", "feedbackSignalStatus"]
 }

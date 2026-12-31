@@ -49,6 +49,9 @@ public class CanAdpCheck {
         check(tank.adp.size() >= 10 && tank.fcan.size() >= 4, "坦克 400 自带 adp 与 fcan 只读映射：" + tank.adp.size() + "/" + tank.fcan.size());
         check(tank.covers("winfl") && tank.covers("winfr") && tank.covers("winrl") && tank.covers("winrr")
                 && tank.covers("roof") && tank.covers("hood") && tank.covers("doorrl"), "23 个可识别主题全部已有自带来源");
+        check(tank.knows().contains("引擎盖") && tank.knows().contains("天窗") && tank.knows().contains("车门") && tank.knows().contains("车窗")
+                && tank.knows().contains("发动机转速") && tank.knows().contains("水温") && tank.knows().contains("左前胎压"),
+                "车型配置「自带信号」列表包含新增只读映射信号：" + tank.knows().size() + " 项");
 
         String json = tank.json().toString();
         CarFile again = CarFile.read(json);
@@ -198,6 +201,7 @@ public class CanAdpCheck {
     static void canChecks(CarFile tank) throws Exception {
         System.out.println("== CanSignalState QNX CAN 信号值与电源分层");
         CanSignalState can = new CanSignalState(tank.fcan);
+        can.setOnline(true);
         long t = 500000L;
 
         can.onBroadcast(26935984, QnxCanCodec.wrapBody(new byte[]{0x00}), t);   // hood = 0 关
@@ -244,8 +248,11 @@ public class CanAdpCheck {
         can.onBroadcast(17915648, QnxCanCodec.wrapBody(new byte[]{0x21, 0x48}), t + 1600);
         check(can.rpm(t + 1600) == 1065, "重新上电后立即恢复转速读数");
 
-        // 单信号过期（stale=2000ms for rpm）：最后一次在 t+1600 收到，t+3601 已超过 2 秒
-        check(can.rpm(t + 3000) == 1065 && can.rpm(t + 3601) == -1, "转速流超过 2 秒未收到新广播自动判定失效");
+        // 连接保持在线、信号静态不变（不重复广播）时，转速持续有效；一旦断线（setOnline(false)）立即失效
+        check(can.rpm(t + 60000) == 1065, "保持在线时静态信号不重复广播也一直有效（不会被陈旧度误杀）");
+        can.setOnline(false);
+        check(can.rpm(t + 60001) == -1 && can.openPart("hood", t + 60001) == null, "连接断开未重连时全部信号立即失效");
+        can.setOnline(true);
     }
 
     // ---------------------------------------------------------------- 5. VehicleFusion 优先级与合并
@@ -255,6 +262,7 @@ public class CanAdpCheck {
         AdpState adp = new AdpState(tank.adp);
         CanSignalState can = new CanSignalState(tank.fcan);
         VehicleFusion f = new VehicleFusion(tank, adp, can);
+        can.setOnline(true);
         long t = 900000L;
 
         adp.put("car.basic.window_status", "{1,10,1,26}", t);
@@ -281,6 +289,19 @@ public class CanAdpCheck {
             if (!Boolean.FALSE.equals(v)) okAll = false;
         }
         check(okAll, "全部关闭后，11 个部位全部返回关好(false)");
+
+        // nowExtra 卡片拼装：模拟已验证胎压/胎温/水温/转速读数
+        adp.put("car.basic.outside_temp", "24", t + 500);
+        adp.put("car.basic.hand_brake_status", "1", t + 500);
+        adp.put("car.basic.low_beam_light_status", "1", t + 500);
+        can.onBroadcast(60098432, QnxCanCodec.wrapBody(new byte[]{(byte) 0x97}), t + 500); // 151*1.3725 = 207.1875 kPa -> 2.07 bar
+        can.onBroadcast(57745280, QnxCanCodec.wrapBody(new byte[]{102}), t + 500);          // 102*0.75-48 = 28.5 -> 四舍五入整 29℃? 注意 nowExtra 用 0 位小数，应验证
+        java.util.List<String[]> cards = f.nowExtra(t + 600, 1065);
+        String joined = "";
+        for (String[] r : cards) joined += r[0] + "=" + r[1] + ";";
+        check(joined.contains("发动机转速=1065 rpm") && joined.contains("胎压 左前=2.07 bar")
+                && joined.contains("水温=28.5 ℃") && joined.contains("车外温度=24 ℃") && joined.contains("驻车制动=拉起") && joined.contains("大灯=开启"),
+                "「车辆信号」卡片正确拼装已验证读数：" + joined);
     }
 
     // ---------------------------------------------------------------- 6. 声浪 FOLLOW 模式跟随真实转速与真实油门

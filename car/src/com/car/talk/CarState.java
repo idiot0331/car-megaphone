@@ -846,6 +846,8 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     boolean roadLive() { return VehicleMonitor.freshSpeed() || canState.speedKmh(SystemClock.elapsedRealtime()) >= 0 || car.paced() && speedWithin(45000) || FdbusClient.speedWithin(4000) || AdapterSignals.speedWithin(5000); }
     boolean speedWithin(long ms) { return CarLog.recent(car.speedAt, System.currentTimeMillis(), ms) || canState.speedKmh(SystemClock.elapsedRealtime(), ms) >= 0 || FdbusClient.speedWithin(ms) || AdapterSignals.speedWithin(ms); }
     int foot() {
+        int cb = canState.brakeSwitch(SystemClock.elapsedRealtime());
+        if (cb >= 0) return cb;
         if (logFresh() && car.foot >= 0) return car.foot;
         if (ignition() == 1) return 0;
         return car.foot;
@@ -863,7 +865,11 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
             if (g >= 0) return g;
         }
         int v = VehicleMonitor.pedal(accelerator);
-        return v >= 0 ? v : car.pedal(accelerator, System.currentTimeMillis());
+        if (v >= 0) return v;
+        int cp = car.pedal(accelerator, System.currentTimeMillis());
+        if (cp >= 0) return cp;
+        if (!accelerator) { int f = foot(); if (f >= 0) return f == 1 ? 100 : 0; }
+        return -1;
     }
 
     private Boolean locked() {
@@ -942,8 +948,19 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         a.put(row("车门", door ? doors.length() > 0 ? doors + "打开" : "关闭" : d == null ? "" : d ? "打开" : "关闭", known.contains("door")));
         for (String k : new String[]{"trunk", "hood", "roof"}) if (has(k) || file.has(k) || open(k, t) != null) a.put(row(Topic.of(k).name, open(k, t) == null ? "" : open(k, t) ? "打开" : "关闭", true));
         if (win) a.put(row("车窗", glass.length() > 0 ? glass + "打开" : "关闭", true));
+        // 四个车窗分别显示开/关（支持读取时才显示卡片，与门/机盖/天窗并列直观展示）
+        for (String[] wp : new String[][]{{"winfl", "车窗 左前"}, {"winfr", "车窗 右前"}, {"winrl", "车窗 左后"}, {"winrr", "车窗 右后"}}) {
+            Boolean wo = open(wp[0], t);
+            if (wo != null) a.put(row(wp[1], wo ? "打开" : "关闭", true));
+        }
         a.put(row("充电枪", c == null ? "" : c ? "已插" : "未插", known.contains("charge")));
         a.put(row("电量", n < 0 ? "" : n + "%", known.contains("battery")));
+        int ft = foot();
+        if (ft >= 0) a.put(row("刹车踏板", ft == 1 ? "踩下" : "松开", true));
+        // 已验证的只读映射与按需 CAN 信号读数（引擎盖、天窗、车窗、胎压胎温、水温、转速、油门、油电续航、灯光、手刹等）
+        for (String[] r : fusion.nowExtra(SystemClock.elapsedRealtime(), liveRpm())) {
+            a.put(row(r[0], r[1], true));
+        }
         return a;
     }
     private static JSONArray row(String name, String now, boolean known) {
@@ -1045,6 +1062,15 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         for (Object[] o : car.shown()) {
             l.add(new String[]{(String) o[0], o[1].equals("") ? "" : o[1] + (o[2].equals("") ? "" : " " + o[2]), (Long) o[3] == 0 ? "" : f.format(new Date((Long) o[3]))});
             had.add((String) o[0]);
+        }
+        // 原有 now() 或 car.shown() 里出现过的名字可能值还是空的（尚未触发日志），若融合层有对应映射值，先补进空行里
+        long mnow0 = SystemClock.elapsedRealtime();
+        for (int i = 0; i < l.size(); i++) {
+            String[] row = l.get(i);
+            if (row[1].length() == 0) {
+                String[] fs = fusion.show(row[0], mnow0);
+                if (fs != null && fs[0] != null) l.set(i, new String[]{row[0], fs[0] + (fs[1].length() > 0 ? " " + fs[1] : ""), ""});
+            }
         }
         for (String n : WANT) if (had.add(n)) {
             String v = "";

@@ -187,6 +187,14 @@ final class CarFile {
             Topic t = Topic.of(signals.optJSONObject(i).optString("topic"));
             if (t != null) l.add(t.name.endsWith("转灯") ? "转向灯" : t.name.endsWith("挡") ? "挡位" : t.name.endsWith("车门") ? "车门" : t.name.endsWith("车窗") ? "车窗" : t.name);
         }
+        // 车型配置里的只读 adp / fcan 映射也算自带信号（主题归一到中文名，展示项直接列名称）
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 0) {
+                for (AdpRule r : adp) addKnowLabel(l, r.what, r.show);
+            } else {
+                for (FcanRule r : fcan) addKnowLabel(l, r.what, r.show);
+            }
+        }
         return new ArrayList<String>(l);
     }
 
@@ -674,7 +682,9 @@ final class CarFile {
             if (isBoolTopic(what, live, show) && (on.length() == 0 || off.length() == 0)) throw new IOException("CAN 开关规则必须写 on 和 off");
             // keepOff=true：熄火（OFF）后仍需保留的安防类信号；默认 false 表示断电后暂停使用
             keepOff = o.optBoolean("keepOff", false);
-            staleMs = number(o, "stale", 500, 30000, 4000);
+            // can_service 对静态保持信号采用“订阅时发初始值，之后仅变化时推送”，因此默认不在线外按超时失效；
+            // 只有显式配置了 stale（>0）的信号才按无广播时间窗口判失效（用于明确要求周期心跳的信号）。
+            staleMs = o.has("stale") ? number(o, "stale", 0, 300000, 0) : 0L;
             periodMs = number(o, "period", 100, 10000, 250);
         }
 
@@ -687,8 +697,8 @@ final class CarFile {
         /** 把物理数值转成与 on/off 一致的字符串（整数去掉小数尾巴） */
         String token(double physical) {
             if (Double.isNaN(physical) || Double.isInfinite(physical)) return null;
-            if (Math.abs(physical - Math.round(physical)) < 0.001) return String.valueOf(Math.round(physical));
-            return String.format(java.util.Locale.US, "%.3f", physical).replaceAll("0+$", "").replaceAll("\\.$", "");
+            if (Math.abs(physical - Math.round(physical)) < 0.0001) return String.valueOf(Math.round(physical));
+            return java.math.BigDecimal.valueOf(physical).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
         }
 
         JSONObject json() throws JSONException {
@@ -701,7 +711,8 @@ final class CarFile {
             if (on.length() > 0) o.put("on", on);
             if (off.length() > 0) o.put("off", off);
             if (keepOff) o.put("keepOff", true);
-            o.put("stale", (int) staleMs).put("period", periodMs);
+            if (staleMs > 0) o.put("stale", (int) staleMs);
+            o.put("period", periodMs);
             return o;
         }
     }
@@ -755,6 +766,16 @@ final class CarFile {
             l.add(r);
         }
         return Collections.unmodifiableList(l);
+    }
+
+    private static void addKnowLabel(java.util.Set<String> l, String what, String show) {
+        if (show != null && show.length() > 0) { l.add(show); return; }
+        if ("rpm".equals(what)) { l.add("发动机转速"); return; }
+        Topic t = Topic.of(what);
+        if (t != null) {
+            String n = t.name.endsWith("转灯") ? "转向灯" : t.name.endsWith("挡") ? "挡位" : t.name.endsWith("车门") ? "车门" : t.name.endsWith("车窗") ? "车窗" : t.name;
+            l.add(n);
+        }
     }
 
     private static String text(JSONObject o, String k, int most) {

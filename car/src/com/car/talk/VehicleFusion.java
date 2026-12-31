@@ -137,6 +137,50 @@ final class VehicleFusion {
         return null;
     }
 
+    /**
+     * 「车辆信号 → 现在」菜单的补充卡片（只放已验证读数；读不到的返回空列表不显示卡片）：
+     * 返回每项 {标题, 当前值文字}，供 CarState.now() 追加。轮胎压以 bar 显示两位小数（国内车主习惯），温度以 ℃ 显示。
+     */
+    List<String[]> nowExtra(long monoMs, int rpmValue) {
+        List<String[]> out = new ArrayList<String[]>();
+        if (rpmValue >= 0) out.add(new String[]{"发动机转速", rpmValue + " rpm"});
+        int gas = gasPct(monoMs);
+        if (gas >= 0) out.add(new String[]{"油门踏板", gas + "%"});
+        addCard(out, "左前胎压", "胎压 左前", monoMs, 100.0, 2, " bar");
+        addCard(out, "右前胎压", "胎压 右前", monoMs, 100.0, 2, " bar");
+        addCard(out, "左后胎压", "胎压 左后", monoMs, 100.0, 2, " bar");
+        addCard(out, "右后胎压", "胎压 右后", monoMs, 100.0, 2, " bar");
+        addCard(out, "左前胎温", "胎温 左前", monoMs, 1.0, 0, " ℃");
+        addCard(out, "右前胎温", "胎温 右前", monoMs, 1.0, 0, " ℃");
+        addCard(out, "左后胎温", "胎温 左后", monoMs, 1.0, 0, " ℃");
+        addCard(out, "右后胎温", "胎温 右后", monoMs, 1.0, 0, " ℃");
+        addCard(out, "水温", "水温", monoMs, 1.0, 0, " ℃");
+        addCard(out, "变速箱油温", "变速箱油温", monoMs, 1.0, 0, " ℃");
+        addCard(out, "车外温度", "车外温度", monoMs, 1.0, 0, " ℃");
+        addCard(out, "油量", "油量", monoMs, 1.0, 0, "%");
+        addCard(out, "续航", "续航", monoMs, 1.0, 0, " km");
+        addCard(out, "总里程", "总里程", monoMs, 1.0, 0, " km");
+        addCard(out, "能耗", "平均能耗", monoMs, 1.0, 1, " L/100km");
+        addCard(out, "驾驶模式", "驾驶模式", monoMs, 1.0, 0, "");
+        addCard(out, "驻车制动", "驻车制动", monoMs, 1.0, 0, "");
+        addCard(out, "大灯", "大灯", monoMs, 1.0, 0, "");
+        addCard(out, "远光", "远光", monoMs, 1.0, 0, "");
+        return out;
+    }
+
+    private void addCard(List<String[]> out, String showName, String cardTitle, long monoMs, double div, int digits, String unit) {
+        String[] s = show(showName, monoMs);
+        if (s == null || s[0] == null || s[0].length() == 0) return;
+        double d;
+        try { d = Double.parseDouble(s[0].trim()) / div; } catch (NumberFormatException e) { out.add(new String[]{cardTitle, s[0]}); return; }
+        String num;
+        if (digits <= 0) {
+            num = Math.abs(d - Math.round(d)) < 0.05 ? String.valueOf(Math.round(d)) : java.math.BigDecimal.valueOf(d).setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+        }
+        else num = java.math.BigDecimal.valueOf(d).setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString();
+        out.add(new String[]{cardTitle, num + unit});
+    }
+
     /** 把一组展示项渲染成状态报告用的字符串列表 [{名字, 值+单位}]（供 CarState.parts() 去重合并） */
     List<String[]> extraShown(long monoMs) {
         List<String[]> out = new ArrayList<String[]>();
