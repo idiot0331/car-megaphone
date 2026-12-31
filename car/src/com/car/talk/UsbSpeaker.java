@@ -74,6 +74,22 @@ final class UsbSpeaker {
         return deviceId < 0 ? VoiceRoute.ROAD : VoiceRoute.USB;
     }
 
+    /** 跟唱的人声正从哪块声卡出来。没放歌时它拔了、换了，就要关麦，不能自己转到别的喇叭。 */
+    static final class VoiceCard {
+        /** -1 = 没走声卡 */
+        private int id = -1;
+
+        /** 每次换路之前问一次。放着歌的由放歌那边关，这里只接着记，歌和声卡一起停掉时才不会漏。
+         *  @param song 正放着歌
+         *  @param far 有话筒正往车外唱 */
+        boolean lost(VoiceRoute route, boolean song, boolean far, int deviceId) {
+            boolean lost = far && !song && id >= 0 && id != deviceId;
+            if (lost) id = -1;
+            else if (route != VoiceRoute.WAIT) id = far && route == VoiceRoute.USB ? deviceId : -1;
+            return lost;
+        }
+    }
+
     static boolean isUsbType(int type) {
         return type == AudioDeviceInfo.TYPE_USB_DEVICE
                 || type == AudioDeviceInfo.TYPE_USB_HEADSET

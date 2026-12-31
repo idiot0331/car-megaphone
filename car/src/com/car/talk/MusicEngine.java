@@ -126,7 +126,7 @@ final class MusicEngine {
         if (!usb()) return false;
         android.media.AudioDeviceInfo device = UsbSpeaker.activeDevice();
         if (device != null && device.getId() == usbDeviceId()) return false;
-        Sing.get(app).stopFollowing("USB 声卡已变更，请确认输出设备后重新开麦");
+        Sing.get(app).stopFollowing(Sing.CARD_GONE);
         pausedByFocus = hush = false;
         pausedMs = posMs();
         drop();

@@ -153,6 +153,8 @@ final class Sing {
     /** 全都关掉 */
     void stop(String why) { for (Mic m : mics) m.bye(why); }
 
+    static final String CARD_GONE = "USB 声卡已变更，请确认输出设备后重新开麦";
+
     /** 声卡拔出时先从混音中摘掉跟唱麦，再异步通知手机。只在车内唱的继续用。 */
     synchronized void stopFollowing(String why) {
         for (Mic m : mics) if (m.song) {
@@ -413,6 +415,7 @@ final class Sing {
         MusicEngine music = MusicEngine.get(app);
         TalkHost host = TalkHost.get(app);
         Fuse.Stream usbVoice = new Fuse.Stream();
+        UsbSpeaker.VoiceCard card = new UsbSpeaker.VoiceCard();
         long due = 0, again = 0;
         for (int turn = 0; router == Thread.currentThread(); turn++) {
             /* 睡醒再看声卡，不能拿上一帧的设备送这一帧。 */
@@ -424,6 +427,13 @@ final class Sing {
             AudioDeviceInfo dev = on ? null : UsbSpeaker.activeDevice();
             int deviceId = dev == null ? -1 : dev.getId();
             UsbSpeaker.VoiceRoute route = UsbSpeaker.voiceRoute(on, usbSong, music.usbDeviceId(), deviceId);
+            /* 没放歌、歌暂停着的时候拔了卡，也关掉跟唱麦。要在换路之前，不然人声会漏到别的喇叭 */
+            if (card.lost(route, on || usbSong, out(), deviceId)) {
+                closeUsb();
+                stopFollowing(CARD_GONE);
+                host.notice(CARD_GONE);
+                continue;
+            }
             /* 拔卡后等播放线程处理，期间跟唱麦也不能短暂切回车内。 */
             boolean wide = route == UsbSpeaker.VoiceRoute.WAIT || music.wide();
             for (Mic m : mics) if (m.far != (m.song && wide)) synchronized (m) { m.far = m.song && wide; m.in.reset(); m.ms = 0; }

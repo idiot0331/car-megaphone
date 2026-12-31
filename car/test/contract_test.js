@@ -167,6 +167,8 @@ check([opening, resuming].every(s => /cooling\(now\)[\s\S]*startClock\(now\)[\s\
 const unplug = engine.slice(engine.indexOf('private boolean pauseIfUsbChanged('), engine.indexOf('void play(final String id)'));
 check(java.TalkHost.includes('music.usbChanged()') && /stopFollowing\([\s\S]*drop\(\)/.test(unplug) &&
   /void stopFollowing\([^}]*if \(m\.song\)[^}]*remove\(m\)/.test(java.Sing), '拔卡先摘除跟唱麦再停歌，独立车内麦保留');
+const routing = java.Sing.slice(java.Sing.indexOf('private void route('), java.Sing.indexOf('private static final class Road'));
+check(/card\.lost\([^{]*\{\s*closeUsb\(\);\s*stopFollowing\([\s\S]*?continue;[\s\S]*?m\.far = m\.song && wide/.test(routing), '没放歌时拔卡也先关跟唱麦，再换路');
 check(/void farUsb\(\)[\s\S]*new Fuse\.Stream\(\)[\s\S]*sound\.ring\(/.test(java.Howl) &&
   /!usbSong && voice\) usbVoice\.ring\(/.test(java.Sing), 'USB 声浪和独唱按写入队列累计响声时长');
 const usbTest = java.TalkHost.slice(java.TalkHost.indexOf('private JSONObject usbOp('), java.TalkHost.indexOf('private void channelChanged('));
