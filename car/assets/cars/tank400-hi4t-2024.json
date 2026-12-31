@@ -3,8 +3,8 @@
   "id": "tank400-hi4t-2024",
   "name": "坦克 400 Hi4-T（2024 款）",
   "short": "坦克 400",
-  "rev": 20270102,
-  "note": "按实车日志适配。发动机转速、车窗、引擎盖还没有找到信号。",
+  "rev": 20270103,
+  "note": "按实车日志与只读总线适配。车窗、天窗、机盖、转速与油门由只读适配服务与 CAN 信号总线补齐。",
   "models": ["noch sa8155_v35_p02"],
   "speaker": {"host": "193.18.1.200", "port": 23, "user": "root", "device": "0:4", "vol": 100, "frag": 768, "dir": "/usr/nfs_share/common/", "wake": 1000},
   "wheel": {"type": "gwm", "key": 1005},
@@ -65,6 +65,33 @@
     {"topic": "left", "key": "log:avasSvr slog # [signalAdapter][#]R_PBOX#_LTurnLmpSts_R_PBox value:#@3", "on": "1", "off": "0", "hold": 1200, "from": "built", "car": "noch sa8155_v35_p02", "name": "坦克 400 Hi4-T 2024", "note": "1 为亮，左右同时闪为双闪"},
     {"topic": "right", "key": "log:avasSvr slog # [signalAdapter][#]R_PBOX#_RTurnLmpSts_R_PBox value:#@3", "on": "1", "off": "0", "hold": 1200, "from": "built", "car": "noch sa8155_v35_p02", "name": "坦克 400 Hi4-T 2024", "note": "1 为亮，左右同时闪为双闪"},
     {"topic": "charge", "key": "log:WARNING WARNING # [callbackchimeData][#]CChimeClient:OBC#_# CAN timeoutflag:#, sts_flag:#, OBC_ConnectSts:# !@6", "on": "1", "off": "0", "from": "built", "car": "noch sa8155_v35_p02", "name": "坦克 400 Hi4-T 2024", "note": "1 已插，0 未插，实车日志确认"}
+  ],
+  "adp": [
+    {"key": "car.basic.window_status", "what": "winfl", "index": 0, "on": "2+", "off": "1", "min": 0, "max": 26, "period": 500},
+    {"key": "car.basic.window_status", "what": "winfr", "index": 1, "on": "2+", "off": "1", "min": 0, "max": 26, "period": 500},
+    {"key": "car.basic.window_status", "what": "winrl", "index": 2, "on": "2+", "off": "1", "min": 0, "max": 26, "period": 500},
+    {"key": "car.basic.window_status", "what": "winrr", "index": 3, "on": "2+", "off": "1", "min": 0, "max": 26, "period": 500},
+    {"key": "car.basic.sunroof_status", "what": "roof", "on": "1+", "off": "0", "min": 0, "max": 200, "period": 500},
+    {"key": "car.basic.door_status", "what": "doorfl", "index": 0, "on": "1", "off": "0", "min": 0, "max": 1, "period": 1000},
+    {"key": "car.basic.door_status", "what": "doorfr", "index": 1, "on": "1", "off": "0", "min": 0, "max": 1, "period": 1000},
+    {"key": "car.basic.door_status", "what": "doorrl", "index": 2, "on": "1", "off": "0", "min": 0, "max": 1, "period": 1000},
+    {"key": "car.basic.door_status", "what": "doorrr", "index": 3, "on": "1", "off": "0", "min": 0, "max": 1, "period": 1000},
+    {"key": "car.basic.outside_temp", "show": "车外温度", "unit": "℃", "min": -40, "max": 80, "period": 10000},
+    {"key": "car.basic.remain_fuel_percentage", "show": "油量", "unit": "%", "min": 0, "max": 100, "period": 15000},
+    {"key": "car.basic.remain_odometer", "show": "续航", "unit": "km", "min": 0, "max": 2000, "period": 10000},
+    {"key": "car.basic.total_odometer", "show": "总里程", "unit": "km", "min": 0, "max": 1000000, "period": 30000},
+    {"key": "car.basic.hand_brake_status", "show": "驻车制动", "min": 0, "max": 1, "period": 3000, "labels": {"0": "松开", "1": "拉起"}},
+    {"key": "car.basic.low_beam_light_status", "show": "大灯", "min": 0, "max": 1, "period": 3000, "labels": {"0": "关闭", "1": "开启"}},
+    {"key": "car.basic.high_beam_light_status", "show": "远光", "min": 0, "max": 1, "period": 3000, "labels": {"0": "关闭", "1": "开启"}},
+    {"key": "car.drive_setting.drive_mode", "show": "驾驶模式", "min": 0, "max": 255, "period": 3000, "labels": {"28": "普通", "3": "雪地"}},
+    {"key": "car.basic.avg_fuel_consumption", "show": "能耗", "unit": "L/100km", "min": 0, "max": 99, "period": 20000}
+  ],
+  "fcan": [
+    {"id": 26935984, "what": "hood", "on": "1", "off": "0", "stale": 8000, "period": 100, "keepOff": true},
+    {"id": 17915648, "what": "rpm", "scale": 0.125, "stale": 2000, "period": 100},
+    {"id": 6317952, "live": "gas", "scale": 0.3937, "stale": 1500, "period": 100},
+    {"id": 57745280, "show": "水温", "unit": "℃", "scale": 0.75, "offset": -48, "stale": 5000, "period": 500},
+    {"id": 37115776, "show": "变速箱油温", "unit": "℃", "scale": 1, "offset": -40, "stale": 5000, "period": 500}
   ],
   "noise": ["VehLgtAccel", "onBroadcast msg_code", "feedbackSignalStatus"]
 }

@@ -68,7 +68,7 @@ public class FileCheck {
             all &= t.covers(k.id) == t.has(k.id) && !s.has(k.id);
             if (!t.has(k.id)) need += k.name + " ";
         }
-        check(all && need.equals("引擎盖 主驾车窗 副驾车窗 左后车窗 右后车窗 天窗 "), "坦克 400 只有这几种要识别：" + need + "；其他车型都要");
+        check(all && need.isEmpty(), "坦克 400 的 23 个主题现在全部自带只读来源（日志+适配服务+CAN），不再需要先手动识别；其他车型都要识别：" + need);
         check(t.json().optInt("format") == 2 && s.json().optInt("format") == 1 && t.ajar == SceneLogic.AJAR, "用到了四个门、后备箱的写成新格式，旧版会提示先更新；没用到的旧版照样能用");
         check(s.name.equals("其他车型") && s.rules.isEmpty() && s.signals.length() == 0 && s.sources.isEmpty() && s.knows().isEmpty(), "其他车型：什么车的信号都不带");
         check(s.host.equals(t.host) && s.port == t.port && s.user.equals(t.user) && s.device.equals(t.device) && s.vol == t.vol && s.frag == t.frag && s.dir.equals(t.dir) && s.wake == t.wake, "其他车型：车外喇叭先按坦克 400 的接，选错了也有声音");

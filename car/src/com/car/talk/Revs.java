@@ -24,6 +24,9 @@ final class Revs {
     volatile int lever, real, foot = -1;
     /** 踏板百分比。-1 表示没有实测值，foot 只表示刹车开关。 */
     volatile int throttle = -1, brakePct = -1;
+    /** 跟随行车时实测的发动机转速（rpm），-1 = 没有新鲜实测值（退回按车速推算）。
+     *  混动车型发动机停机时实测为 0：此时真转速模式下发动机处于停机状态，声音静下来，不再假造怠速。 */
+    volatile double realRpm = -1;
     volatile boolean manual;
     private volatile int asked;
     private volatile boolean start, stop;
@@ -76,6 +79,7 @@ final class Revs {
         foot = r.foot;
         throttle = r.throttle;
         brakePct = r.brakePct;
+        realRpm = r.realRpm;
         manual = r.manual;
         if (r.state != ON) return;
         state = ON;
@@ -123,6 +127,7 @@ final class Revs {
         if (state == CRANK) { crank(dt); return; }
 
         double gasNow = Math.max(0, Math.min(1, gas)), brakeNow = Math.max(0, Math.min(1, brake));
+        if (mode == FOLLOW && realRpm >= 0) { stepReal(dt); return; }
         if (mode == FOLLOW) { follow(dt); gasNow = est; brakeNow = 0; }
         box(gasNow, brakeNow);
         cutter();
@@ -296,6 +301,43 @@ final class Revs {
     }
 
     // ---------------------------------------------------------------- 跟着车速
+
+    /**
+     * 跟随实测发动机转速（坦克 400 Hi4-T 从 QNX 信号总线 ECM1 17915648 读到 raw*0.125 rpm）：
+     *  - 实测转速 > 150：发动机运转中，转速平滑跟实测值走；挡位与车速跟车（供仪表显示与声浪齿比音效参考）；
+     *  - 实测转速 ≈ 0（<150 持续超过 0.6 秒，排除换挡/启停瞬间抖动）：混动发动机停机，转速平滑回落到 0，
+     *    Roar 在 rpm < 20 时自动把点火/燃烧幅值降为 0，只留极轻的电机/电流底噪；
+     *  - 油门负荷直接取实测油门踏板百分比（throttle 由 CarState 从 CAN 6317952 喂入，0~100%）。
+     */
+    private void stepReal(double dt) {
+        double target = Math.max(0, Math.min(realRpm, m.cut * 1.02));
+        follow(dt);     // 复用道路车速平滑、实测油门估算与刹车/挡位处理（会更新 kmh 与 est）
+        int realGear = (real >= 1 && real <= m.top.length && lever != 2) ? real : 0;
+        if (lever == 2) gear = realGear > 0 ? realGear : 1;
+        else gear = realGear;
+
+        if (target > 150) {
+            state = ON;
+            spark = true;
+            // 一阶低通平滑（时间常数约 45ms），消除 CAN 量化抖动，同时保留急加速的跟脚感
+            rpm += (target - rpm) * Math.min(1, dt / 0.045);
+            double loadTarget = Math.max(0.08, est);
+            load += (loadTarget - load) * Math.min(1, dt / 0.08);
+        } else {
+            // 发动机停机：慢慢收掉转速，1 秒内平滑静音，避免阶跃爆音
+            rpm = Math.max(0, rpm - Math.max(420, rpm * 2.2) * dt);
+            if (rpm < 5) rpm = 0;
+            load += (0.02 - load) * Math.min(1, dt / 0.2);
+            spark = rpm > 120;
+        }
+        cutter();
+        turbine(dt, target > 150 ? est : 0);
+        if (target > 150) overrun(est);
+        last = est;
+        // 真转速模式下不需要按虚拟挡位重算转速，这里只做纯展示挡位保持，不调 box() 以免触发模拟换挡
+        shifting = false;
+        launching = false;
+    }
 
     /** 车外几十毫秒报一次车速，报的是一格一格的：先抹平，再看是在加速还是在滑行，倒推出油门 */
     private void follow(double dt) {
