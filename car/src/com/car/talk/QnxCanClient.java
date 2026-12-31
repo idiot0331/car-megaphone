@@ -37,8 +37,8 @@ final class QnxCanClient {
     private static final String CAN_SERVICE = "fdbus_can_service";
     private static final int CONNECT_TIMEOUT_MS = 1200;
     private static final int NS_TIMEOUT_MS = 1200;
-    /** 连续超过这么久一个字节都没收到，判定连接已死（例如车机休眠），主动断开重连 */
-    static final long IDLE_DEAD_MS = 15000L;
+    /** 供参考的 TCP keepalive 空闲提示（不用于主动断开静态信号连接） */
+    static final long IDLE_DEAD_MS = 60000L;
 
     private static volatile QnxCanClient instance;
 
@@ -133,7 +133,7 @@ final class QnxCanClient {
                 if (!state.isAwake() && !state.hasKeepOffRule()) break;
                 if (!isSafeCanUrl(url)) continue;
                 endpoint = stripScheme(url);
-                for (int vi = 0; vi < 2 && running; vi++) {
+                for (int vi = 0; vi < 1 && running; vi++) {   // fdbus_can_service 实测为 FDBus v4，固定用 v4，避免静态信号期间误切 v5
                     boolean v5 = vi == 1;
                     if (!state.isAwake() && !state.hasKeepOffRule()) break;
                     try {
@@ -152,6 +152,7 @@ final class QnxCanClient {
                 if (sessionFinishedCleanly) break;
             }
             connected = false;
+            state.setOnline(false);
             if (!running) return;
             if (lastErr != null) {
                 status = "连接断开：" + safeMsg(lastErr);
@@ -174,7 +175,7 @@ final class QnxCanClient {
             try { s.setReceiveBufferSize(65536); } catch (SocketException ignore) { }
             // 用有限的读超时（例如 5000ms）做兜底：正常情况信号周期帧几百毫秒必到，不会触发超时异常；
             // 真正的断流由看门狗 15 秒判死并 close(socket) 触发 SocketException 立即唤醒阻塞读。
-            s.setSoTimeout(5000);
+            s.setSoTimeout(0);      // 阻塞读不主动抛超时：can_service 对静态信号只在变化时推送，长时间无新字节是正常的
             s.connect(new InetSocketAddress(hostOf(url), portOf(url)), CONNECT_TIMEOUT_MS);
             InputStream in = new BufferedInputStream(s.getInputStream(), 65536);
             OutputStream out = s.getOutputStream();
@@ -189,6 +190,7 @@ final class QnxCanClient {
             activeSocket = s;
             state.clearValues();
             connected = true;
+            state.setOnline(true);
             lastRxMono = SystemClock.elapsedRealtime();
             status = "在线订阅 " + ids.size() + " 个信号";
             connectCount++;
@@ -201,7 +203,6 @@ final class QnxCanClient {
                     h = FdbusProto.readFrame(in, body);
                 } catch (java.net.SocketTimeoutException st) {
                     if (!running) break;
-                    if (SystemClock.elapsedRealtime() - lastRxMono > IDLE_DEAD_MS) throw new EOFException("读超时且无数据");
                     continue;
                 }
                 lastRxMono = SystemClock.elapsedRealtime();
@@ -211,6 +212,7 @@ final class QnxCanClient {
             }
         } finally {
             connected = false;
+            state.setOnline(false);
             closeQuiet(s);
         }
     }
@@ -243,11 +245,9 @@ final class QnxCanClient {
                         continue;
                     }
                 }
-                Socket s = activeSocket;
-                if (connected && s != null && SystemClock.elapsedRealtime() - lastRxMono > IDLE_DEAD_MS) {
-                    Log.w(TAG, "信号流超过 15 秒无字节，主动重连");
-                    closeQuiet(s);
-                }
+                // 注意：不因为“长时间没收到新广播”关闭 socket（静态信号只在变化时推送）；
+                // 若车机深度休眠导致对端消失，阻塞读会收到 EOF/RST 或 TCP keepalive 超时自动进入重连。
+                state.setOnline(connected && activeSocket != null && !activeSocket.isClosed());
             } catch (InterruptedException e) { return; }
         }
     }
