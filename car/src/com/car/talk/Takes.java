@@ -189,7 +189,9 @@ final class Takes {
             for (One t : list) a.put(new JSONObject().put("id", t.id).put("at", t.at).put("ms", t.ms).put("rate", t.rate).put("from", t.from).put("name", t.name).put("wave", t.wave));
             File tmp = new File(dir, "index.tmp");
             write(tmp, a.toString().getBytes("UTF-8"));
-            if (!tmp.renameTo(new File(dir, "index.json"))) throw new IOException("改名失败");
+            File to = new File(dir, "index.json");
+            /* 安卓改名会盖掉旧的，Windows 上跑测试时不会，要先删 */
+            if (!tmp.renameTo(to) && !(to.delete() && tmp.renameTo(to))) throw new IOException("改名失败");
         } catch (Exception e) { Log.w(TAG, "清单没存上: " + e); }
     }
 
