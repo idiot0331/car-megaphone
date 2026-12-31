@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -52,12 +54,14 @@ final class LogPack {
             put(z, "车机/检查结果.txt", Diag.text(c));
             put(z, "车机/车机情况.txt", HeadUnit.text(c));
             put(z, "车机/车机指纹.json", CarProbe.fingerprintJson(c, Cars.now(c).id, VehicleMonitor.discoveredCount(), VehicleMonitor.toy()));
-            try { put(z, "车机/深度探测.txt", deep.get()); }
+            try { put(z, "车机/深度探测.txt", deep.get(12, TimeUnit.SECONDS)); }
+            catch (TimeoutException e) { deep.cancel(true); put(z, "车机/深度探测.txt", "深度探测超时未完成（12s）\n"); }
             catch (InterruptedException | ExecutionException e) { Log.w("LogPack", "深度探测没放进去: " + e); }
             for (Map.Entry<String, String> e : HeadUnit.sounds().entrySet()) put(z, "车机/声音配置/" + e.getKey(), e.getValue());
             z.putNextEntry(new ZipEntry("车机/车辆信号记录.txt"));
             CarState.copyFlow(z);
-            try { put(z, "车机/车外系统日志.txt", dump.get()); }
+            try { put(z, "车机/车外系统日志.txt", dump.get(30, TimeUnit.SECONDS)); }
+            catch (TimeoutException e) { dump.cancel(true); put(z, "车机/车外系统日志.txt", "车外系统日志读取超时未完成（30s）\n"); }
             catch (InterruptedException | ExecutionException e) { Log.w("LogPack", "车外系统的日志没放进去: " + e); }
             try { put(z, "车机/车型配置.json", Cars.export(c, Cars.now(c).name, car.learned()).json().toString(1)); }
             catch (JSONException | IOException e) { Log.w("LogPack", "车型配置没放进去: " + e); }

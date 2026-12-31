@@ -160,7 +160,7 @@ LOOK.grid = {
     return function (v) {
       var f = dLim(v.rpm / R.most, 0, 1), k, x;
       setKmh(v.spd);
-      fast.go(0, 0, 0, dLim(v.kmh / K.most, 0, 1), 1);
+      fast.go(0, 0, 0, Math.max(0.001, dLim(v.kmh / K.most, 0, 1)), 1);
       gear.say(dGear(v)); setRpm(v.num); rpm.a('fill', v.cut || v.rpm >= R.red ? RED : WHITE);
       x = Math.round(f * N); white(Math.min(x, cr)); red(Math.max(x - cr, 0)); needle.go(0, SX + SL * f - 730, 0); top.box.go(0, at(v.peak), 0);
       setBar([v.gas, v.brake, (blow ? v.boost : v.load) / 100, Math.hypot(v.g, v.lat) / 1.5].map(function (n) { return Math.round(dLim(n, 0, 1) * 14); }).join());

@@ -49,6 +49,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -263,21 +264,17 @@ final class CarProbe {
 
     // ---------------------------------------------------------------- 各专项只读探测
 
-    private static List<String> ethAddresses() {
-        List<String> out = new ArrayList<String>();
-        try {
-            for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!n.isUp() || !n.getName().startsWith("eth")) continue;
-                for (InetAddress a : Collections.list(n.getInetAddresses())) {
-                    if (a instanceof Inet4Address) out.add(a.getHostAddress());
-                }
-            }
-        } catch (Throwable ignore) { }
-        return out;
+    /** 委托给纯 Java 的 ChannelConfig 判断，确保离线测试与实机共用同一口径 */
+    static boolean carLanReachable(String host, List<String> ethIps, boolean linkedBefore) {
+        return ChannelConfig.carLanReachable(host, ethIps, linkedBefore);
     }
 
+    private static List<String> ethAddresses() { return ChannelConfig.ethAddresses(); }
+
     private static String scanLan() {
-        List<String> hosts = candidateHosts(ChannelConfig.host(), ethAddresses());
+        List<String> eths = ethAddresses();
+        boolean hasLan = ChannelConfig.canReachQnx();
+        List<String> hosts = hasLan ? candidateHosts(ChannelConfig.host(), eths) : Collections.singletonList("127.0.0.1");
         if (hosts.size() > 14) hosts = hosts.subList(0, 14);
         final List<String[]> pairs = new ArrayList<String[]>();
         for (String h : hosts) {
@@ -286,6 +283,7 @@ final class CarProbe {
         ExecutorService pool = Executors.newFixedThreadPool(16);
         Map<String, List<String>> openByHost = new LinkedHashMap<String, List<String>>();
         long t0 = System.currentTimeMillis();
+        long deadline = t0 + 4000L;
         try {
             List<Future<String>> fs = new ArrayList<Future<String>>(pairs.size());
             for (final String[] pair : pairs) {
@@ -296,8 +294,10 @@ final class CarProbe {
                 }));
             }
             for (int i = 0; i < fs.size(); i++) {
+                long left = deadline - System.currentTimeMillis();
+                if (left <= 0) break;
                 try {
-                    String hit = fs.get(i).get();
+                    String hit = fs.get(i).get(left, TimeUnit.MILLISECONDS);
                     if (hit == null) continue;
                     String h = pairs.get(i)[0];
                     List<String> l = openByHost.get(h);
@@ -309,6 +309,7 @@ final class CarProbe {
             pool.shutdownNow();
         }
         StringBuilder s = new StringBuilder();
+        if (!hasLan) s.append("未见车内有线网卡（eth*），仅检查本机回环，跳过 193.18.x.x 扫描\n");
         s.append("扫描 ").append(hosts.size()).append(" 个内网地址 × ").append(PORTS.length)
                 .append(" 端口，耗时 ").append(System.currentTimeMillis() - t0).append(" ms\n");
         if (openByHost.isEmpty()) {

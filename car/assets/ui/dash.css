@@ -4,12 +4,16 @@
 @font-face{font-family:Cinzel;src:url(dash/Cinzel.woff2) format("woff2")}
 @font-face{font-family:Mono;src:url(dash/Mono.woff2) format("woff2")}
 @font-face{font-family:Saira;src:url(dash/Saira.woff2) format("woff2")}
-.ds{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;opacity:0;transition:opacity .25s;pointer-events:none;contain:strict}
+.ds{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;opacity:0;transition:opacity .25s;pointer-events:none;contain:layout paint}
 .ds.on{opacity:1}
 /* 原点在舞台正中间的上沿，里面的东西都按 1000 高的坐标摆，整块缩放 */
-.ds0{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+.ds0{position:absolute;left:0;top:0;width:1px;height:1px;transform-origin:0 0}
 .ds0>*{position:absolute;max-width:none}
 .ds svg{overflow:visible;fill:#000}
 /* 没点火：暗着 */
 .ds0{transition:opacity .4s}
 .ds.off .ds0{opacity:.42}
+/* 高分屏手机（DPR>=2）上每个独立 will-change 合成层按物理像素倍增占用显存，极易挤爆 WebView 瓦片缓存导致页面区块丢失；统一收归主合成层 */
+@media (-webkit-min-device-pixel-ratio:2),(min-resolution:2dppx){
+  .ds *,.pad i{will-change:auto!important}
+}

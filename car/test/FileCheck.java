@@ -522,6 +522,11 @@ public class FileCheck {
         List<String> hosts = CarProbe.candidateHosts("8.8.8.8", Arrays.asList("193.18.1.50", "1.1.1.1"));
         check(hosts.contains("127.0.0.1") && hosts.contains("193.18.1.200") && !hosts.contains("8.8.8.8") && !hosts.contains("1.1.1.1"),
                 "多端口扫描仅限车内私网与回环，严禁公网");
+        check(!CarProbe.carLanReachable("193.18.1.200", Collections.<String>emptyList(), false)
+                && CarProbe.carLanReachable("193.18.1.200", Arrays.asList("193.18.1.201"), false)
+                && CarProbe.carLanReachable("193.18.1.200", Collections.<String>emptyList(), true)
+                && CarProbe.carLanReachable("127.0.0.1", Collections.<String>emptyList(), false),
+                "非车机无 eth* 网卡时跳过 193.18.x.x 远程连接，有 eth* 或本机回环照常探测");
 
         // 6. UsbSpeaker 设备类型判断
         check(UsbSpeaker.isUsbType(11) && UsbSpeaker.isUsbType(12) && UsbSpeaker.isUsbType(22)

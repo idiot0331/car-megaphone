@@ -4,23 +4,29 @@ LOOK.pixel = {
     'pixel-nut', 'pixel-bird', 'pixel-puff', 'pixel-dust', 'pixel-flame', 'pixel-spark', 'pixel-oh', 'pixel-shade', 'pixel-beam', 'pixel-stop', 'pixel-rush'],
   fonts: [], tone: '#1a1840',
   make: function (D) {
-    var E = D.E, R = D.rev, K = D.kmh, U = 5, INK = '#1b1636', V = Math.min(1400, Math.ceil(D.w / 2 / U + 2) * U), i;          // V：看得见的一半多宽，再宽的不画，省内存
+    var E = D.E, R = D.rev, K = D.kmh, U = 5, INK = '#1b1636', V = Math.min(1400, Math.max(820, Math.ceil(D.w / 2 / U + 16) * U)), i;          // V：看得见的一半多宽，再宽的不画，省内存
     function near(a, b, k) { return a + (b - a) * dLim(k, 0, 1); }
     function snap(x) { return Math.round(x / U) * U; }
     function into(box, p) { p.css('position', 'absolute'); box.el.appendChild(p.el); return p; }
 
-    /* ---- 一层层的景：白天一张，傍晚一张盖在上面，一起往左滚 ---- */
+    /* ---- 一层层的景：去掉 55+ 个冗余 will-change 合成层，傍晚层白天隐藏，避免高分屏手机挤爆 WebView GPU 瓦片缓存 ---- */
     var dark = [];
-    function night(p) { p.css('willChange', 'opacity').fade(0); dark.push(p); return p; }
+    function night(p) { p.fade(0).css('display', 'none'); dark.push(p); return p; }
     function bg(n, w, h, x) { var a = 'url(dash/pixel-' + n + '.webp) ', b = ' 0/' + w * U + 'px ' + h * U + 'px repeat'; x = x || 0; return 'background:' + a + x + 'px' + b + ',' + a + (x - 1) + 'px' + b + ';image-rendering:pixelated;'; }          // 垫一张错开 1 的，接缝不露白
-    function band(n, w, h, y) { var b = D.div(-V, y, 2 * V + w * U, h * U, bg(n, w, h) + 'will-change:transform'); b.loop = w * U; night(into(b, D.div(0, 0, 2 * V + w * U, h * U, bg(n + '2', w, h)))); return b; }
+    function band(n, w, h, y) { var b = D.div(-V, y, 2 * V + w * U, h * U, bg(n, w, h)); b.loop = w * U; night(into(b, D.div(0, 0, 2 * V + w * U, h * U, bg(n + '2', w, h)))); return b; }
     function roll(b, x) { b.go(0, -Math.round(((x % b.loop) + b.loop) % b.loop), 0); }
     D.div(-V, -500, 2 * V, 501, 'background:#2a62cb'); night(D.div(-V, -500, 2 * V, 501, 'background:#17103c'));
     D.div(-V, 0, 2 * V, 800, bg('sky', 560, 160, V - 1400)); night(D.div(-V, 0, 2 * V, 800, bg('dusk', 560, 160, V - 1400)));
-    function part(n, x, y, ox, oy) { return D.part('pixel-' + n, x, y, ox, oy, U).css('imageRendering', 'pixelated'); }
+    function sprite(n, x, y, ox, oy) {
+      var s = D_IMG['pixel-' + n], el = s.cloneNode(), w = s.naturalWidth * U, h = s.naturalHeight * U;
+      el.style.cssText = 'position:absolute;left:' + (x - ox * U) + 'px;top:' + (y - oy * U) + 'px;width:' + w + 'px;height:' + h + 'px;max-width:none;transform-origin:' + ox * U + 'px ' + oy * U + 'px;image-rendering:pixelated';
+      var node = D.div(0, 0, 0, 0); node.el.parentNode.replaceChild(el, node.el);
+      return new Node1(el);
+    }
+    function part(n, x, y, ox, oy) { return sprite(n, x, y, ox, oy); }
     /** 一条里切一格出来：框不动，里面的图一格格挪 */
     function film(n, x, y, many, down) {
-      var im = D_IMG['pixel-' + n], w = im.naturalWidth * U / (down ? 1 : many), h = im.naturalHeight * U / (down ? many : 1), f = {box: D.div(x, y, w, h, 'overflow:hidden;will-change:transform')}, p = into(f.box, part(n, 0, 0, 0, 0));
+      var im = D_IMG['pixel-' + n], w = im.naturalWidth * U / (down ? 1 : many), h = im.naturalHeight * U / (down ? many : 1), f = {box: D.div(x, y, w, h, 'overflow:hidden')}, p = into(f.box, sprite(n, 0, 0, 0, 0));
       f.at = function (i) { p.go(0, down ? 0 : -i * w, down ? -i * h : 0); return f; };
       return f;
     }
@@ -34,11 +40,11 @@ LOOK.pixel = {
     var CX = -20, CY = 785, NOSE = 165;
     /* 金螺母：车头左边的看不见，像被吃掉了 */
     var bag = D.div(CX + NOSE, 380, V - CX - NOSE, 420, 'overflow:hidden'), nuts = [[318, 28], [36, 14]].map(function (n) { var f = film('nut', 0, 0, 4, true); into(bag, f.box); return {f: f, x: n[0], y: 780 - (n[1] + 32) * U - 380}; });
-    var shade = part('shade', CX, CY + 2, 36, 3), car = D.div(CX, CY, 0, 0, 'will-change:transform');
+    var shade = part('shade', CX, CY + 2, 36, 3), car = D.div(CX, CY, 1, 1);
     function smoke(n) { return function () { var f = film(n, 0, 0, 5); into(car, f.box); return f; }; }
     var puffs = [0, 1, 2, 3].map(smoke('puff')), dust = [0, 1, 2].map(smoke('dust'));
     var beam = into(car, part('beam', 28 * U, -24 * U, 0, 0)), flame = film('flame', -65 * U, -13 * U, 4); into(car, flame.box);
-    var hull = into(car, D.div(0, 0, 0, 0, 'will-change:transform')), scarf = film('scarf', -22 * U, -25 * U, 4); into(hull, part('car', 0, 0, 37, 42)); into(hull, scarf.box);
+    var hull = into(car, D.div(0, 0, 1, 1)), scarf = film('scarf', -22 * U, -25 * U, 4); into(hull, part('car', 0, 0, 37, 42)); into(hull, scarf.box);
     var stop = into(hull, part('stop', -27 * U, -15 * U, 7, 6)); var dog = film('dog', -11 * U, -33 * U, 3); into(hull, dog.box); var oh = into(hull, part('oh', 6 * U, -34 * U, 2, 21));
     var wheel = film('wheel', -28 * U, -17 * U, 5); into(car, wheel.box);
     var spark = film('spark', 0, 0, 4), glint = 9, was = [9, 9];
@@ -112,7 +118,7 @@ LOOK.pixel = {
     function cells(tone) { return dRun(N, function (i) { var h = tall(i), x = BX + i * pitch, y = BY - h, w = pitch - U, c = tone((i + 0.5) / N * R.most); return '<path d="M' + x + ' ' + y + 'h' + w + 'v' + h + 'h-' + w + 'z" fill="' + c[0] + '"/><path d="M' + x + ' ' + y + 'h' + w + 'v5h-' + (w - 5) + 'v' + (h - 10) + 'h-5z" fill="' + c[1] + '"/><path d="M' + (x + w - 5) + ' ' + (y + 5) + 'h5v' + (h - 5) + 'h-' + w + 'v-5h' + (w - 5) + 'z" fill="' + c[2] + '"/>'; }); }
     hud.add(cells(function (q) { return q > R.red ? ['#57295f', '#74386f', '#431f50'] : ['#363f80', '#4853a0', '#2b3269']; })
       + dRun(R.n + 1, function (i) { return '<path d="' + write(SMALL, R.say(i), i ? i < R.n ? BX + i * per * pitch - 2.5 : BX + BW - 5 : BX, 205, i ? i < R.n ? 1 : 2 : 0) + '" fill="' + (i * R.each >= R.red ? '#ff7a93' : '#ffffff') + '"/>'; }));
-    var gate = D.div(BX, 80, BW, 110, 'overflow:hidden;will-change:transform'), back = into(gate, D.div(0, 0, BW, 110, 'will-change:transform')), lit = crisp(D.svg(BX, 80, BW, 110));
+    var gate = D.div(BX, 80, BW, 110, 'overflow:hidden'), back = into(gate, D.div(0, 0, BW, 110)), lit = crisp(D.svg(BX, 80, BW, 110));
     into(back, lit.box).css('left', '0px').css('top', '0px');
     lit.add(cells(function (q) { return q > R.red ? ['#ff4f72', '#ffb0bd', '#b92a5c'] : q > R.red * 0.72 ? ['#ffd34a', '#fff6b4', '#d08f2f'] : ['#3fd99b', '#c0ffd6', '#1f9a83']; }));
     /* 顶到红线：红格子更亮，窗口的边跟着发红 */
@@ -162,7 +168,12 @@ LOOK.pixel = {
       /* 转速高了天就晚了 */
       k = run ? dLim((r - 0.48) / 0.4, 0, 1) : 0; k = k * k * (3 - 2 * k);
       p = dusk < 0 ? k : Math.abs(dusk - k) < 0.004 ? k : near(dusk, k, dt * 0.7);
-      if (p !== dusk) { dusk = p; for (i = 0; i < dark.length; i++) dark[i].fade(dusk); y = snap(dusk * 235); sun.go(0, 0, y).fade(1 - dusk * 1.6); low.go(0, 0, y).fade(dusk * 1.6 - 0.4); beam.fade(dusk); }
+      if (p !== dusk) {
+        var isDark = p > 0.005;
+        dusk = p;
+        for (i = 0; i < dark.length; i++) dark[i].fade(dusk).css('display', isDark ? 'block' : 'none');
+        y = snap(dusk * 235); sun.go(0, 0, y).fade(1 - dusk * 1.6); low.go(0, 0, y).fade(dusk * 1.6 - 0.4); beam.fade(dusk);
+      }
 
       /* 小车：过小土包，慢的时候压过去，快的时候飞起来 */
       var here = (((CX + V + off) / U) % 560 + 560) % 560, u = here - 300, leap = dLim(16 + v.kmh * 0.6, 0, 170), high = dLim((v.kmh - 25) * 0.13, 0, 13), up, deg, fly = 0;

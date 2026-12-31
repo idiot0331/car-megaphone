@@ -37,6 +37,30 @@ public final class ChannelConfig {
         hint = value == Result.OK ? "" : value.text;
     }
     static boolean needsAuth() { return result == Result.AUTH || result == Result.REJECTED; }
+
+    /** 纯 Java 列举本机已启用的有线网卡（eth*）IPv4 地址：实车机与车外系统靠 eth* 相连，手机通常没有 */
+    static java.util.List<String> ethAddresses() {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        try {
+            for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!n.isUp() || !n.getName().startsWith("eth")) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(n.getInetAddresses())) {
+                    if (a instanceof java.net.Inet4Address) out.add(a.getHostAddress());
+                }
+            }
+        } catch (Throwable ignore) { }
+        return out;
+    }
+
+    /** 非车机（无 eth* 有线内网且从未连通过车外系统）时，跳过 193.18.x.x 远程连接，避免手机开 VPN 时把车内地址路由进 VPN 卡死上报 */
+    static boolean carLanReachable(String h, java.util.List<String> ethIps, boolean linkedBefore) {
+        if ("127.0.0.1".equals(h) || "localhost".equals(h)) return true;
+        if (linkedBefore) return true;
+        return ethIps != null && !ethIps.isEmpty();
+    }
+
+    static boolean hasCarLan() { return !ethAddresses().isEmpty(); }
+    static boolean canReachQnx() { return carLanReachable(host, ethAddresses(), result == Result.OK); }
     static synchronized String history() {
         StringBuilder s = new StringBuilder(result.text).append("，最近一次耗时 ").append(elapsed).append(" ms");
         for (Result r : Result.values()) if (counts[r.ordinal()] > 0) s.append("\n  ").append(r.text).append(" × ").append(counts[r.ordinal()]);

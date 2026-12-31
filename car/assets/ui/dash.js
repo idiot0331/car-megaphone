@@ -13,7 +13,7 @@ var LOOKS = [
   ['manga', '热血漫画'], ['warp', '星舰跃迁']
 ];
 var LOOK = {};
-var D_NS = 'http://www.w3.org/2000/svg', D_IMG = {};
+var D_NS = 'http://www.w3.org/2000/svg', D_IMG = {}, D_HI = (window.devicePixelRatio || 1) > 1.5;
 
 /* ---- 算位置：角度从正上方起，顺时针 ---- */
 
@@ -119,7 +119,7 @@ function dSeg(text, x, y, h, gap) {
 function Node1(el) { this.el = el; this.was = {}; }
 Node1.prototype.a = function (k, v) { v = String(v); if (this.was[k] !== v) { this.was[k] = v; this.el.setAttribute(k, v); } return this; };
 Node1.prototype.say = function (s) { s = String(s); if (this.was.$ !== s) { this.was.$ = s; this.el.textContent = s; } return this; };
-Node1.prototype.css = function (k, v) { v = String(v); if (this.was['_' + k] !== v) { this.was['_' + k] = v; this.el.style[k] = v; } return this; };
+Node1.prototype.css = function (k, v) { if (D_HI && k === 'willChange') return this; v = String(v); if (this.was['_' + k] !== v) { this.was['_' + k] = v; this.el.style[k] = v; } return this; };
 /** 转 deg 度，挪 x y，放大 s（sy 另给竖着的） */
 Node1.prototype.go = function (deg, x, y, s, sy) { return this.css('transform', (x || y ? 'translate(' + dNum(x || 0) + 'px,' + dNum(y || 0) + 'px)' : '') + (deg ? 'rotate(' + Math.round(deg * 100) / 100 + 'deg)' : '') + (s !== undefined && (s !== 1 || sy !== undefined) ? 'scale(' + Math.round(s * 1000) / 1000 + (sy === undefined ? '' : ',' + Math.round(sy * 1000) / 1000) + ')' : '')); };
 Node1.prototype.fade = function (o) { return this.css('opacity', Math.round(dLim(o, 0, 1) * 50) / 50); };
@@ -158,7 +158,7 @@ function dashOpen(box, id, E, ready) {
       k = k || 1;
       put(el, x - ox * k, y - oy * k, s.naturalWidth * k, s.naturalHeight * k);
       el.style.transformOrigin = ox * k + 'px ' + oy * k + 'px';
-      el.style.willChange = 'transform';
+      if (!D_HI) el.style.willChange = 'transform';
       return new Node1(el);
     },
     /** 一块矢量画，坐标还是舞台的。不给动态改 path 的整屏 SVG 加 will-change，避免高分屏/手机每帧重传巨型贴图卡顿闪烁 */
@@ -173,7 +173,7 @@ function dashOpen(box, id, E, ready) {
       };
     },
     /** 一块网页，放得下背景会滚的那种 */
-    div: function (x, y, w, h, css) { var el = document.createElement('div'); put(el, x, y, w, h); el.style.cssText += css || ''; return new Node1(el); }
+    div: function (x, y, w, h, css) { var el = document.createElement('div'); put(el, x, y, w, h); el.style.cssText += D_HI && css ? css.replace(/will-change\s*:[^;]+;?/g, '') : (css || ''); return new Node1(el); }
   };
   dashLoad(id).then(function () {
     if (gone) return;

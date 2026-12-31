@@ -99,7 +99,7 @@ function revFrame() {
   var rpm = follow && $('.road-rpm .n');
   if (rpm && rpm.textContent !== String(v.num)) rpm.textContent = String(v.num);
   RV.bars.forEach(function (b) {
-    b.up.go(0, 0, 0, 1, 1 - v[b.key]);
+    b.up.go(0, 0, 0, 1, Math.max(0.001, 1 - v[b.key]));
     b.num.say(follow && b.key === 'brake' && !(a[6] & 64) ? a[9] < 0 ? '—' : a[9] ? '踩下' : '松开' : Math.round(v[b.key] * 100) + '%');
   });
   /* 高分屏/手机单帧重绘偏慢时平滑锁在约 30 帧，避免忽快忽慢掉帧和闪烁 */

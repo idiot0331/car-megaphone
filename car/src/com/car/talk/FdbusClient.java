@@ -189,19 +189,24 @@ final class FdbusClient {
         targets.add("tcp://127.0.0.1:60001");
         targets.add("tcp://127.0.0.1:60000");
         String host = ChannelConfig.host();
-        if (CarFile.inside(host)) {
-            targets.add("tcp://" + host + ":60001");
-            targets.add("tcp://" + host + ":60000");
+        if (ChannelConfig.hasCarLan() || "127.0.0.1".equals(host)) {
+            if (CarFile.inside(host)) {
+                targets.add("tcp://" + host + ":60001");
+                targets.add("tcp://" + host + ":60000");
+            }
+            if (!"193.18.1.200".equals(host)) {
+                targets.add("tcp://193.18.1.200:60001");
+                targets.add("tcp://193.18.1.200:60000");
+            }
+            targets.add("tcp://192.168.118.2:60001");
         }
-        if (!"193.18.1.200".equals(host)) {
-            targets.add("tcp://193.18.1.200:60001");
-            targets.add("tcp://193.18.1.200:60000");
-        }
-        targets.add("tcp://192.168.118.2:60001");
 
         StringBuilder errs = new StringBuilder();
+        long totalDeadline = SystemClock.elapsedRealtime() + 4500L;
         for (String url : targets) {
+            if (SystemClock.elapsedRealtime() >= totalDeadline) break;
             for (int v = 0; v < 2; v++) {
+                if (SystemClock.elapsedRealtime() >= totalDeadline) break;
                 boolean v5 = v == 1;
                 Conn conn = null;
                 try {

@@ -68,7 +68,9 @@ final class Diag {
                 {"混音组", "mix_ctl -a 0 groups 2>&1 | awk 'NR<13'"}, {"共享目录空间", "df -k " + d}, {"共享目录", "ls -l " + d + " | tail -n 25"}, {"正在放声音的程序", "pidin -F '%a %A' 2>&1 | grep -i wave | tail -n 5"},
                 {"日志里最近的车辆信号", "slog2info 2>/dev/null | grep -E '\\]\\w+ value:|AVAS-OTHER|seatWarn=|lock cur=' | grep -v VehLgtAccel | tail -n 50"},
                 {"日志里和挡位、电量有关的", "slog2info 2>/dev/null | grep -iE 'gear|prnd|[^a-z]soc[^k]|battery' | grep -v AVAS-OTHER | tail -n 25"}, {"日志里和车外功放有关的", "slog2info 2>/dev/null | grep -iE 'AMPONOFF|A2B|amp_?(on|off|mute|power)' | tail -n 20"}};
-        for (String[] a : ask) {
+        if (!ChannelConfig.canReachQnx()) {
+            s.append("[系统] 跳过：本机未见车内有线网卡（eth*），避免非车机或 VPN 下超时\n");
+        } else for (String[] a : ask) {
             if (ChannelConfig.needsAuth() || !ChannelConfig.ready()) break;
             String r;
             try { r = clean(ExtPlayer.get().ask(a[1], a[1].startsWith("slog2info") ? 9000 : 3000), a[1]); }      // 日志多的话要翻好几秒
