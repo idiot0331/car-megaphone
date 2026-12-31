@@ -27,6 +27,11 @@ final class Revs {
     /** 跟随行车时实测的发动机转速（rpm），-1 = 没有新鲜实测值（退回按车速推算）。
      *  混动车型发动机停机时实测为 0：此时真转速模式下发动机处于停机状态，声音静下来，不再假造怠速。 */
     volatile double realRpm = -1;
+    /** 跟随行车时实测的进气/增压表压（bar，0 = 自然吸气或零增压表压，>0 表示涡轮正压），-1 = 没有实测值 */
+    volatile double realBoostBar = -1;
+    /** 记录本次加速过程中达到的实测增压峰值，用于收油时的真实泄压阀强度 */
+    private double boostPeak;
+    private long lastBoostFallMs;
     volatile boolean manual;
     private volatile int asked;
     private volatile boolean start, stop;
@@ -80,6 +85,7 @@ final class Revs {
         throttle = r.throttle;
         brakePct = r.brakePct;
         realRpm = r.realRpm;
+        realBoostBar = r.realBoostBar;
         manual = r.manual;
         if (r.state != ON) return;
         state = ON;
@@ -331,12 +337,37 @@ final class Revs {
             spark = rpm > 120;
         }
         cutter();
-        turbine(dt, target > 150 ? est : 0);
-        if (target > 150) overrun(est);
+        if (realBoostBar >= 0) turbineReal(dt, target > 150);
+        else turbine(dt, target > 150 ? est : 0);
+        if (target > 150 && realBoostBar < 0) overrun(est);
         last = est;
         // 真转速模式下不需要按虚拟挡位重算转速，这里只做纯展示挡位保持，不调 box() 以免触发模拟换挡
         shifting = false;
         launching = false;
+    }
+
+    /**
+     * 用实测进气/增压表压驱动涡轮转速惯性（Roar 用它合成涡轮哨音）与收油泄压阀声（sigh）。
+     * 实测增压比油门推算更真实：带涡轮迟滞、深踩建压快、收油瞬间高压差触发泄压阀。
+     */
+    private void turbineReal(double dt, boolean engineOn) {
+        double bar = Math.max(0, Math.min(2.5, realBoostBar));   // bar 表压保护限幅
+        double want = engineOn ? Math.min(1.0, bar / 1.0) : 0;  // 1 bar 表压对应满涡轮转速系数
+        double lag = want > boost ? 0.28 / Math.max(0.5, m.spool) : 0.22;
+        double was = boost;
+        boost += (want - boost) * Math.min(1, dt / lag);
+        // 收油泄压检测：刚才建压峰值 ≥0.35 bar，且压力在 0.25 秒内快速跌落过半
+        if (bar > boostPeak) boostPeak = bar;
+        boolean fastDrop = was - boost > 0.08 && est < 0.18;
+        if (boostPeak >= 0.35 && bar < boostPeak * 0.55 && (fastDrop || est < 0.12) && t - lastBoostFallMs > 0.9) {
+            sigh = Math.min(1.2, 0.4 + boostPeak * 0.6);
+            lastBoostFallMs = (long) (t * 1000);
+            boostPeak = 0;
+        }
+        if (bar < 0.12 || est > 0.35) {
+            if (bar < 0.12) boostPeak = Math.max(boostPeak, bar);
+            if (est > 0.35) boostPeak = bar;
+        }
     }
 
     /** 车外几十毫秒报一次车速，报的是一格一格的：先抹平，再看是在加速还是在滑行，倒推出油门 */

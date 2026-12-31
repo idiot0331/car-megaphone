@@ -61,7 +61,7 @@ public class FileCheck {
         check(t.ask == LockRule.ASK && t.flash == LockRule.FLASH && t.dark == 1200 && t.hazard == 2500, "快慢也一样");
         check(t.sources.equals("avasSvr,HMI,WARNING,PRO,GAUGE") && t.also.equals("CLST"), "要听的程序：" + t.sources + "，只拿来看的：" + t.also);
         check(t.past[0].equals("DoorLockSts|SysPowerMod|TGS_LEVER|lock cur=|AntitheftSts|OBC_ConnectSts|DoorSts|TrunkSts|65578") && t.past[1].equals("TurnLmpSts|AVAS-OTHER|seatWarn="), "旧日志里找的词：" + t.past[0] + " 和 " + t.past[1]);
-        check(t.knows().toString().equals("[车门锁, 电源, 挡位, 转向灯, 车速, 安全带, 车门, 防盗, 充电枪, 后备箱, 电量, 车窗, 天窗, 车外温度, 油量, 续航, 总里程, 驻车制动, 大灯, 远光, 驾驶模式, 能耗, 引擎盖, 发动机转速, 水温, 变速箱油温, 左前胎压, 右前胎压, 左后胎压, 右后胎压, 左前胎温, 右前胎温, 左后胎温, 右后胎温]"), "不用识别就认得：" + t.knows());
+        check(t.knows().toString().equals("[车门锁, 电源, 挡位, 转向灯, 车速, 安全带, 车门, 防盗, 充电枪, 后备箱, 电量, 车窗, 天窗, 车外温度, 油量, 续航, 总里程, 驻车制动, 大灯, 远光, 驾驶模式, 能耗, 大气压力, 引擎盖, 发动机转速, 增压压力, 水温, 变速箱油温, 左前胎压, 右前胎压, 左后胎压, 右后胎压, 左前胎温, 右前胎温, 左后胎温, 右后胎温]"), "不用识别就认得：" + t.knows());
         boolean all = true;
         String need = "";
         for (Topic k : Topic.ALL) {

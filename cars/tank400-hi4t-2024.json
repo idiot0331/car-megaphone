@@ -84,14 +84,17 @@
     {"key": "car.basic.low_beam_light_status", "show": "大灯", "min": 0, "max": 1, "period": 3000, "labels": {"0": "关闭", "1": "开启"}},
     {"key": "car.basic.high_beam_light_status", "show": "远光", "min": 0, "max": 1, "period": 3000, "labels": {"0": "关闭", "1": "开启"}},
     {"key": "car.drive_setting.drive_mode", "show": "驾驶模式", "min": 0, "max": 255, "period": 3000, "labels": {"28": "普通", "3": "雪地"}},
-    {"key": "car.basic.avg_fuel_consumption", "show": "能耗", "unit": "L/100km", "min": 0, "max": 99, "period": 20000}
+    {"key": "car.basic.avg_fuel_consumption", "show": "能耗", "unit": "L/100km", "min": 0, "max": 99, "period": 20000},
+    {"key": "car.basic.baropressure", "show": "大气压力", "unit": "hPa", "min": 500, "max": 1200, "period": 10000}
   ],
   "fcan": [
     {"id": 26935984, "what": "hood", "on": "1", "off": "0", "period": 100, "keepOff": true},
     {"id": 51970800, "what": "trunk", "on": "1", "off": "0", "keepOff": true},
     {"id": 17915648, "what": "rpm", "scale": 0.125, "period": 100},
+    {"id": 20466896, "live": "speed", "scale": 0.05625},
     {"id": 6317952, "live": "gas", "scale": 0.3937, "period": 100},
     {"id": 27001616, "live": "brake"},
+    {"id": 21634944, "show": "增压压力", "unit": "bar", "scale": 0.1, "offset": -10},
     {"id": 57745280, "show": "水温", "unit": "℃", "scale": 0.75, "offset": -48, "period": 500},
     {"id": 37115776, "show": "变速箱油温", "unit": "℃", "scale": 1, "offset": -40, "period": 500},
     {"id": 60098432, "show": "左前胎压", "unit": "kPa", "scale": 1.3725},

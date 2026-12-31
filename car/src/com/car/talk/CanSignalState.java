@@ -196,6 +196,14 @@ final class CanSignalState {
         return -1;
     }
 
+    /** 增压压力（表压 bar）：读取配置中 show="增压压力" 的信号值；不新鲜返回 Double.NaN */
+    double boostBar(long monoMs) {
+        for (int i = 0; i < rules.length; i++) {
+            if ("增压压力".equals(rules[i].show) && usable(i, monoMs)) return lastVal[i];
+        }
+        return Double.NaN;
+    }
+
     /** 第一个 live="brake" 的刹车开关（0 松开、1 踩下），不新鲜或未连上返回 -1 */
     int brakeSwitch(long monoMs) {
         for (int i = 0; i < rules.length; i++) {

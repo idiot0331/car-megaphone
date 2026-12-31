@@ -816,24 +816,42 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
     }
 
     int kmh() {
+        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
+        if (cv >= 0) return Math.round(cv);
         float v = VehicleMonitor.speedKmh();
         if (v < 0 && car.paced()) v = car.kmh;
-        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
-        if (v < 0 && cv >= 0) v = cv;
         if (v < 0) v = FdbusClient.speedKph();
         if (v < 0) v = AdapterSignals.speedKmh();
         return Math.round(v >= 0 ? v : car.kmh);
     }
 
-    /** 实时车速，声浪跟着它走；-1 = 这款车没有。不动的时候不会报，没听到过就是停着 */
-    float pace() {
-        if (VehicleMonitor.freshSpeed() && !CarLog.recent(car.paceAt, System.currentTimeMillis(), 1200)) return VehicleMonitor.speedKmh();
+    /** 高精度实时车速（km/h，保留一位小数用于菜单显示）：CAN 优先，其次 getData 适配车速 */
+    float liveSpeedKmh() {
         float cv = canState.speedKmh(SystemClock.elapsedRealtime());
         if (cv >= 0) return cv;
+        float av = AdapterSignals.speedKmh();
+        if (av >= 0) return av;
+        return kmh();
+    }
+
+    /** 实测增压压力（表压 bar），读不到返回 -1 */
+    double liveBoostBar() {
+        double b = fusion.boostBar(SystemClock.elapsedRealtime());
+        return Double.isNaN(b) ? -1 : b;
+    }
+
+    /** 实时车速，声浪跟着它走；-1 = 这款车没有。不动的时候不会报，没听到过就是停着 */
+    float pace() {
+        // CAN ESP_FD2_VehSpd 高频实时车速优先，保证匀速行驶时声浪也能紧跟而不掉到推算
+        float cv = canState.speedKmh(SystemClock.elapsedRealtime());
+        if (cv >= 0) return cv;
+        if (VehicleMonitor.freshSpeed() && !CarLog.recent(car.paceAt, System.currentTimeMillis(), 1200)) return VehicleMonitor.speedKmh();
         if (car.paced()) return roadLive() ? car.pace : 0;
+        float av = AdapterSignals.speedKmh();
+        if (av >= 0) return av;
         float fv = FdbusClient.speedKph();
         if (fv >= 0) return fv;
-        return AdapterSignals.speedKmh();
+        return -1;
     }
 
     /** 发动机真实转速（rpm）：CAN 按需订阅 > FdbusClient MCU 0x111 > AdapterSignals getData；-1 表示当前无新鲜读数 */
@@ -931,7 +949,9 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         a.put(row("防盗", car.guard == null ? "" : car.guard ? "已设防" : "未设防", known.contains("guard")));
         a.put(row("电源", ig < 0 ? "" : ig >= 4 ? "通电" : ig == 3 ? "ACC" : "断电", known.contains("power")));
         a.put(row("挡位", g.equals("-") ? "非 P 非 R" : g.length() > 0 ? (g.equals("D") && manual() ? "M 挡" : g + " 挡") : car.gear.length() > 0 ? "" : "", known.contains("gear")));
-        a.put(row("车速", kmh() < 0 ? "" : kmh() + " km/h", known.contains("speed")));
+        float lsp = liveSpeedKmh();
+        String lspStr = lsp < 0 ? "" : (Math.abs(lsp - Math.round(lsp)) < 0.05f ? String.valueOf(Math.round(lsp)) : String.format(java.util.Locale.US, "%.1f", lsp)) + " km/h";
+        a.put(row("车速", lspStr.length() > 0 ? lspStr : kmh() < 0 ? "" : kmh() + " km/h", known.contains("speed")));
         a.put(row("转向灯", Boolean.TRUE.equals(hz) ? "双闪" : turn < 0 ? "" : turn == 0 ? "未打开" : turn == 2 ? "左转" : "右转", known.contains("turn")));
         a.put(row("安全带", b == null ? "" : b ? "已系" : "未系", known.contains("belt")));
         List<String> open = open(t);
@@ -1068,6 +1088,10 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         for (int i = 0; i < l.size(); i++) {
             String[] row = l.get(i);
             if (row[1].length() == 0) {
+                if ("实时车速".equals(row[0]) || "车速".equals(row[0])) {
+                    float sp = liveSpeedKmh();
+                    if (sp >= 0) l.set(i, new String[]{row[0], String.format(java.util.Locale.US, "%.1f km/h", sp), ""});
+                }
                 String[] fs = fusion.show(row[0], mnow0);
                 if (fs != null && fs[0] != null) l.set(i, new String[]{row[0], fs[0] + (fs[1].length() > 0 ? " " + fs[1] : ""), ""});
             }
