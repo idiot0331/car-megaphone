@@ -259,10 +259,11 @@ public class CanAdpCheck {
         check(Math.abs(can.speedKmh(t + 2100) - 11.7f) < 0.01f, "CAN 实时车速 208 × 0.05625 = 11.7 km/h：" + can.speedKmh(t + 2100));
         can.onBroadcast(20466896, QnxCanCodec.wrapBody(new byte[]{0x05, (byte) 0xDC}), t + 2200); // 1500 * 0.05625 = 84.375 km/h
         check(Math.abs(can.speedKmh(t + 2300) - 84.375f) < 0.01f, "CAN 车速 1500 × 0.05625 = 84.375 km/h");
-        can.onBroadcast(21634944, QnxCanCodec.wrapBody(new byte[]{100}), t + 2300); // 100*0.1-10 = 0.0 bar
-        check(Math.abs(can.boostBar(t + 2400) - 0.0) < 0.001, "未着车增压表压候选 100*0.1-10 = 0 bar：" + can.boostBar(t + 2400));
-        can.onBroadcast(21634944, QnxCanCodec.wrapBody(new byte[]{120}), t + 2500); // 120*0.1-10 = 2.0 bar
-        check(Math.abs(can.boostBar(t + 2600) - 2.0) < 0.001, "增压候选 raw=120 -> 2.0 bar：" + can.boostBar(t + 2600));
+        // 节气门开度与曲轴扭矩直接来自 tank.fcan 配置（40970112、9313216），驱动菜单卡片与声浪涡轮
+        can.onBroadcast(40970112, QnxCanCodec.wrapBody(new byte[]{82}), t + 2300); // 82 -> 82%
+        can.onBroadcast(9313216, QnxCanCodec.wrapBody(new byte[]{0x08, 0x42}), t + 2300); // 2114*0.25-224 = 304.5 Nm
+        check(can.throttlePlatePct(t + 2400) == 82, "节气门开度读取 82%：" + can.throttlePlatePct(t + 2400));
+        check(Math.abs(can.torqueNm(t + 2400) - 304.5) < 0.01, "发动机扭矩 2114*0.25-224 = 304.5 N·m：" + can.torqueNm(t + 2400));
     }
 
     // ---------------------------------------------------------------- 5. VehicleFusion 优先级与合并
@@ -348,13 +349,17 @@ public class CanAdpCheck {
         for (int i = 0; i < 200; i++) r.step(0.01);
         check(r.rpm < 20 && !Double.isNaN(r.rpm) && r.rpm >= 0 && !r.off(), "混动发动机停机（转速 0）时声浪平滑静音、状态不报错：" + Math.round(r.rpm));
 
-        // 实测增压压力驱动涡轮哨音与收油泄压
-        r.realRpm = 2600; r.realBoostBar = 1.2; r.throttle = 85; r.road = 95;
+        // 实测节气门开度与曲轴扭矩驱动涡轮建压与收油泄压
+        r.realRpm = 2600; r.realThrottlePct = 95; r.realTorqueNm = 320; r.throttle = 85; r.road = 95;
         for (int i = 0; i < 150; i++) r.step(0.01);
-        check(r.boost > 0.5, "实测增压 1.2 bar 时涡轮转速压力建立：" + r.boost);
-        r.realBoostBar = 0.0; r.throttle = 0; r.road = 90;
+        check(r.boost > 0.5, "大节气门开度 + 大扭矩时涡轮建压：" + r.boost);
+        r.realThrottlePct = 5; r.realTorqueNm = -40; r.throttle = 0; r.road = 90;
         for (int i = 0; i < 40; i++) { r.step(0.01); if (r.sigh > 0) break; }
-        check(r.sigh > 0 || r.boost < 0.7, "收油后实测增压回落触发泄压或涡轮转速平滑回落：sigh=" + r.sigh + " boost=" + r.boost);
+        check(r.sigh > 0.2, "收油节气门关闭瞬间触发泄压阀声 sigh：" + r.sigh);
+        // 纯电极速场景：节气门开度为 8%，即使踏板踩下也不误建涡轮压力
+        r.realThrottlePct = 8; r.realTorqueNm = 0; r.realRpm = 0;
+        for (int i = 0; i < 200; i++) r.step(0.01);
+        check(r.boost < 0.05, "电机驱动节气门关闭时不产生涡轮空叫：boost=" + r.boost);
     }
 
     // ---------------------------------------------------------------- 7. 严格只读审计与网络白名单

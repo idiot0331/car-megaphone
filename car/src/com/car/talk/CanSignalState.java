@@ -204,6 +204,25 @@ final class CanSignalState {
         return Double.NaN;
     }
 
+    /** 节气门开度百分比（show="节气门开度"，原始值即 0~100 百分比），不可用返回 -1 */
+    int throttlePlatePct(long monoMs) {
+        for (int i = 0; i < rules.length; i++) {
+            if ("节气门开度".equals(rules[i].show) && usable(i, monoMs)) {
+                double v = lastVal[i];
+                if (v >= 0) return (int) Math.round(Math.min(100.0, v));
+            }
+        }
+        return -1;
+    }
+
+    /** 曲轴扭矩 N·m（show="发动机扭矩"），不可用返回 -999 */
+    double torqueNm(long monoMs) {
+        for (int i = 0; i < rules.length; i++) {
+            if ("发动机扭矩".equals(rules[i].show) && usable(i, monoMs)) return lastVal[i];
+        }
+        return -999;
+    }
+
     /** 第一个 live="brake" 的刹车开关（0 松开、1 踩下），不新鲜或未连上返回 -1 */
     int brakeSwitch(long monoMs) {
         for (int i = 0; i < rules.length; i++) {

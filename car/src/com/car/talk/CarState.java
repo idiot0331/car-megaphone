@@ -834,11 +834,11 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         return kmh();
     }
 
-    /** 实测增压压力（表压 bar），读不到返回 -1 */
-    double liveBoostBar() {
-        double b = fusion.boostBar(SystemClock.elapsedRealtime());
-        return Double.isNaN(b) ? -1 : b;
-    }
+    /** 实测节气门开度百分比（0~100），读不到返回 -1 */
+    int liveThrottlePlatePct() { return canState.throttlePlatePct(SystemClock.elapsedRealtime()); }
+
+    /** 实测曲轴扭矩（N·m），读不到返回 -999 */
+    double liveTorqueNm() { return canState.torqueNm(SystemClock.elapsedRealtime()); }
 
     /** 实时车速，声浪跟着它走；-1 = 这款车没有。不动的时候不会报，没听到过就是停着 */
     float pace() {

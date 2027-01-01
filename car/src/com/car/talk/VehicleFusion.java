@@ -149,10 +149,12 @@ final class VehicleFusion {
         if (rpmValue >= 0) out.add(new String[]{"发动机转速", rpmValue + " rpm"});
         int gas = gasPct(monoMs);
         if (gas >= 0) out.add(new String[]{"油门踏板", gas + "%"});
-        double boost = can.boostBar(monoMs);
-        if (!Double.isNaN(boost)) {
-            java.math.BigDecimal bd = java.math.BigDecimal.valueOf(boost).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros();
-            out.add(new String[]{"增压压力", bd.toPlainString() + " bar"});
+        int plate = can.throttlePlatePct(monoMs);
+        if (plate >= 0) out.add(new String[]{"节气门开度", plate + "%"});
+        double tq = can.torqueNm(monoMs);
+        if (tq > -900) {
+            int ti = (int) Math.round(tq);
+            out.add(new String[]{"发动机扭矩", ti + " N·m"});
         }
         addCard(out, "左前胎压", "胎压 左前", monoMs, 100.0, 2, " bar");
         addCard(out, "右前胎压", "胎压 右前", monoMs, 100.0, 2, " bar");

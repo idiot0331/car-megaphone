@@ -367,8 +367,10 @@ final class Howl {
                 // 实测发动机转速（FOLLOW 模式直接跟真实发动机走；没有新鲜实测转速时保持 -1，退回原车模拟）
                 int realRpm = c.liveRpm();
                 v.realRpm = realRpm >= 0 ? realRpm : -1;
-                double rb = c.liveBoostBar();
-                v.realBoostBar = rb >= 0 ? rb : -1;
+                double tp = c.liveThrottlePlatePct();
+                v.realThrottlePct = tp >= 0 ? tp : -1;
+                double tq = c.liveTorqueNm();
+                v.realTorqueNm = tq > -900 ? tq : -999;
                 v.real = Math.max(0, c.cog());
                 v.manual = c.manual();
                 v.lever = lever();
