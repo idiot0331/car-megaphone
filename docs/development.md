@@ -45,7 +45,9 @@ bash tools/test.sh                     # 全部测试，约六分钟
 - 车外通道测试按真实时间播放，电脑太忙会误报，所以单独运行。Windows 进程不足时可用 `CHANNEL_SHARDS=1 bash tools/test.sh` 依次跑完同一批场景
 - 界面测试前加 `SLOW=3`，浏览器减速三倍。GitHub 上的机器较慢，推送前先这样运行一次
 
-推送到 `main` 或提 PR 后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
+推送到 `main`（合入 PR 也算）后，GitHub Actions 会运行全部测试、打包，再装进 Android 9 和 14 的模拟器，测试打开、从上一版更新、覆盖安装、更新到下一版（见 `tools/make-ladder.sh`）。安装包在 [Actions](https://github.com/shimmerjordan/car-megaphone/actions/workflows/build.yml) 里，文件名带 `-testkey` 的用临时密钥签名，不能和正式版互相覆盖。
+
+提 PR 不会触发。想在合入前先测，在 Actions 页点「Run workflow」选分支运行，不会发布。
 
 界面改动后重新生成截图：
 
@@ -69,7 +71,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - **更新说明**：取 `CHANGELOG.md` 里对应的一节。发 pre 版时，新添的几条排在最前面；没有添加就用提交标题
 - **pre 版**也是正式发布，所有用户都会收到更新提醒。标签和文件名里写成 `v1.9.0.1`
 - **不要删除标签重新发布**，已更新的用户收不到。有问题就修改后再推送一次
-- 不想发布时推送到其他分支，再提 PR
+- 不想发布时推送到其他分支，合入 `main` 后才会发布
 
 ### 设置签名密钥
 

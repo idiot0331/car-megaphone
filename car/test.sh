@@ -12,7 +12,7 @@ export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:--Xmx220m -XX:+UseSerialGC}"
 
 logic() {
   "$NODE" test/contract_test.js || rc=1
-  twice 计算 bash test/pure_test.sh
+  bash test/pure_test.sh || rc=1
 }
 
 channel() {   # 第几份 一共几份

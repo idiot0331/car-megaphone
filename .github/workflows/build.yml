@@ -1,12 +1,12 @@
 name: 测试和打包
 
-# 推到 main 上，软件有改动的，测试全过以后自动发布，已经装着的软件下次打开就会问要不要更新。
+# 推到 main 上（合入 PR 也算），软件有改动的，测试全过以后自动发布，已经装着的软件下次打开就会问要不要更新。
+# 提 PR 不触发，合入以后才跑。想先测的，在 Actions 页上选分支手动运行，不会发布。
 # 发哪个版本号由 tools/version.sh 算：CHANGELOG.md 里写了新版本号就发它，没写新的就接着上一次加一个 pre 号
 
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
