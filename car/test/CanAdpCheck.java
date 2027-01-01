@@ -192,6 +192,22 @@ public class CanAdpCheck {
             if ("驾驶模式".equals(r.show)) {
                 String[] s = adp.shown(r, t0 + 2000);
                 check(s != null && "雪地".equals(s[0]), "驾驶模式 3 映射为「雪地」");
+                check(r.labels.size() == 36, "驾驶模式完整收录 SystemUI 官方 36 个标签不被截断：" + r.labels.size());
+                String[][] expectModes = {
+                        {"0", "标准"}, {"1", "运动"}, {"2", "经济"}, {"3", "雪地"}, {"4", "沙地"}, {"5", "泥地"},
+                        {"8", "自动"}, {"11", "四驱"}, {"12", "4L"}, {"16", "专家"}, {"18", "岩石"},
+                        {"28", "2H"}, {"29", "4H"}, {"30", "涉水模式+4H"}, {"31", "低速涉水模式+4L"}, {"32", "个性化"}
+                };
+                boolean allOk = true;
+                for (String[] pair : expectModes) {
+                    adp.put("car.drive_setting.drive_mode", pair[0], t0 + 2100);
+                    String[] got = adp.shown(r, t0 + 2200);
+                    if (got == null || !pair[1].equals(got[0]) || got[1].length() != 0) allOk = false;
+                }
+                check(allOk, "SystemUI 官方驾驶模式标签映射逐项准确（含 2H/4H/4L/涉水/专家等）");
+                adp.put("car.drive_setting.drive_mode", "200", t0 + 2300);
+                String[] unk = adp.shown(r, t0 + 2400);
+                check(unk != null && "200".equals(unk[0]), "未收录的驾驶模式编码回退显示原数值：" + (unk != null ? unk[0] : "null"));
             }
         }
     }

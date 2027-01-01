@@ -3,7 +3,7 @@
   "id": "tank400-hi4t-2024",
   "name": "坦克 400 Hi4-T（2024 款）",
   "short": "坦克 400",
-  "rev": 20270104,
+  "rev": 20270105,
   "note": "按实车日志与只读总线适配。车窗、天窗、机盖、转速与油门由只读适配服务与 CAN 信号总线补齐。",
   "models": ["noch sa8155_v35_p02"],
   "speaker": {"host": "193.18.1.200", "port": 23, "user": "root", "device": "0:4", "vol": 100, "frag": 768, "dir": "/usr/nfs_share/common/", "wake": 1000},
@@ -83,7 +83,7 @@
     {"key": "car.basic.hand_brake_status", "show": "驻车制动", "min": 0, "max": 1, "period": 3000, "labels": {"0": "松开", "1": "拉起"}},
     {"key": "car.basic.low_beam_light_status", "show": "大灯", "min": 0, "max": 1, "period": 3000, "labels": {"0": "关闭", "1": "开启"}},
     {"key": "car.basic.high_beam_light_status", "show": "远光", "min": 0, "max": 1, "period": 3000, "labels": {"0": "关闭", "1": "开启"}},
-    {"key": "car.drive_setting.drive_mode", "show": "驾驶模式", "min": 0, "max": 255, "period": 3000, "labels": {"28": "普通", "3": "雪地"}},
+    {"key": "car.drive_setting.drive_mode", "show": "驾驶模式", "min": 0, "max": 255, "period": 1000, "labels": {"0": "标准", "1": "运动", "2": "经济", "3": "雪地", "4": "沙地", "5": "泥地", "6": "越野", "7": "超级运动", "8": "自动", "9": "纯电", "10": "省电", "11": "四驱", "12": "4L", "13": "沙地+4L", "14": "运动+4L", "15": "智能全地形", "16": "专家", "17": "MTS", "18": "岩石", "19": "凹凸路模式", "20": "泥砂", "21": "山地", "22": "超级省电", "23": "单踏板模式", "24": "攀爬模式", "25": "SUPER SPORT", "26": "赛道", "27": "草地/碎石", "28": "2H", "29": "4H", "30": "涉水模式+4H", "31": "低速涉水模式+4L", "32": "个性化", "33": "女神", "34": "HEV模式", "35": "新手模式"}},
     {"key": "car.basic.avg_fuel_consumption", "show": "能耗", "unit": "L/100km", "min": 0, "max": 99, "period": 20000},
     {"key": "car.basic.baropressure", "show": "大气压力", "unit": "hPa", "min": 500, "max": 1200, "period": 10000}
   ],

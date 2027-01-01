@@ -600,7 +600,7 @@ final class CarFile {
             if (j != null) {
                 java.util.Iterator<String> it = j.keys();
                 int cnt = 0;
-                while (it.hasNext() && cnt < 32) {
+                while (it.hasNext() && cnt < 64) {
                     String k = it.next();
                     if (!k.matches("[A-Za-z0-9.,_-]{1,16}")) throw new IOException("适配 labels 键名格式不对");
                     String v = text(j, k, 12);
