@@ -170,6 +170,10 @@ final class CanSignalState {
 
     /** 展示项：返回 {数值字符串, 单位} 或 null（供状态报告 WANT 补全用） */
     String[] shown(CarFile.FcanRule r, long monoMs) {
+        if ("节气门开度".equals(r.show)) {
+            int p = throttlePlatePct(monoMs);
+            return p >= 0 ? new String[]{String.valueOf(p), r.unit} : null;
+        }
         Double v = number(r, monoMs);
         if (v == null) return null;
         return new String[]{r.token(v), r.unit};
@@ -204,12 +208,11 @@ final class CanSignalState {
         return Double.NaN;
     }
 
-    /** 节气门开度百分比（show="节气门开度"，原始值即 0~100 百分比），不可用返回 -1 */
+    /** 节气门开度百分比（show="节气门开度"，物理值 = 原始值 × scale 为 0~100%；0xFF 无效值剔除），不可用返回 -1 */
     int throttlePlatePct(long monoMs) {
         for (int i = 0; i < rules.length; i++) {
             if ("节气门开度".equals(rules[i].show) && usable(i, monoMs)) {
-                double v = lastVal[i];
-                if (v >= 0) return (int) Math.round(Math.min(100.0, v));
+                return percent(lastVal[i]);
             }
         }
         return -1;
@@ -247,7 +250,8 @@ final class CanSignalState {
     }
 
     private static int percent(double v) {
-        if (v < 0 || v > 100.5 || Double.isNaN(v)) return -1;
+        // 原厂 8 位百分比信号系数 0.3937：raw 254 换算为 99.9998%（满量程 100%），raw 255 (0xFF) 为 100.3935% 属 SNA 无效值
+        if (v < 0 || v > 100.05 || Double.isNaN(v)) return -1;
         return (int) Math.round(Math.min(100, v));
     }
 

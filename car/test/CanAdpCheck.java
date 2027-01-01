@@ -259,11 +259,26 @@ public class CanAdpCheck {
         check(Math.abs(can.speedKmh(t + 2100) - 11.7f) < 0.01f, "CAN 实时车速 208 × 0.05625 = 11.7 km/h：" + can.speedKmh(t + 2100));
         can.onBroadcast(20466896, QnxCanCodec.wrapBody(new byte[]{0x05, (byte) 0xDC}), t + 2200); // 1500 * 0.05625 = 84.375 km/h
         check(Math.abs(can.speedKmh(t + 2300) - 84.375f) < 0.01f, "CAN 车速 1500 × 0.05625 = 84.375 km/h");
-        // 节气门开度与曲轴扭矩直接来自 tank.fcan 配置（40970112、9313216），驱动菜单卡片与声浪涡轮
-        can.onBroadcast(40970112, QnxCanCodec.wrapBody(new byte[]{82}), t + 2300); // 82 -> 82%
+        // 节气门开度与曲轴扭矩直接来自 tank.fcan 配置（40970112 系数 0.3937、9313216 系数 0.25 偏移 -224），驱动菜单卡片与声浪涡轮
+        can.onBroadcast(40970112, QnxCanCodec.wrapBody(new byte[]{(byte) 209}), t + 2300); // 209 * 0.3937 = 82.2833%
         can.onBroadcast(9313216, QnxCanCodec.wrapBody(new byte[]{0x08, 0x42}), t + 2300); // 2114*0.25-224 = 304.5 Nm
-        check(can.throttlePlatePct(t + 2400) == 82, "节气门开度读取 82%：" + can.throttlePlatePct(t + 2400));
+        check(can.throttlePlatePct(t + 2400) == 82, "节气门开度 raw 209 × 0.3937 ≈ 82%：" + can.throttlePlatePct(t + 2400));
         check(Math.abs(can.torqueNm(t + 2400) - 304.5) < 0.01, "发动机扭矩 2114*0.25-224 = 304.5 N·m：" + can.torqueNm(t + 2400));
+        can.onBroadcast(40970112, QnxCanCodec.wrapBody(new byte[]{16}), t + 2401); // 收油滑行微开 raw 16 → 6.3%
+        check(can.throttlePlatePct(t + 2402) == 6, "收油微开 raw 16 按系数显示 6% 而非 16%：" + can.throttlePlatePct(t + 2402));
+        can.onBroadcast(40970112, QnxCanCodec.wrapBody(new byte[]{(byte) 254}), t + 2403);
+        check(can.throttlePlatePct(t + 2404) == 100, "节气门满量程 raw 254 显示 100%：" + can.throttlePlatePct(t + 2404));
+        can.onBroadcast(40970112, QnxCanCodec.wrapBody(new byte[]{(byte) 255}), t + 2405);
+        check(can.throttlePlatePct(t + 2406) == -1, "节气门 0xFF 无效值不冒充满开 100%：" + can.throttlePlatePct(t + 2406));
+        String[] badPlate = can.shown(canRule(tank, "节气门开度"), t + 2406);
+        check(badPlate == null, "节气门无效值时报告项也不展示伪数值");
+        can.onBroadcast(6317952, QnxCanCodec.wrapBody(new byte[]{(byte) 255}), t + 2407);
+        check(can.gasPct(t + 2408) == -1, "油门踏板 0xFF 无效值返回 -1 而非 100%：" + can.gasPct(t + 2408));
+    }
+
+    private static CarFile.FcanRule canRule(CarFile f, String show) {
+        for (CarFile.FcanRule r : f.fcan) if (show.equals(r.show)) return r;
+        throw new AssertionError("missing fcan show " + show);
     }
 
     // ---------------------------------------------------------------- 5. VehicleFusion 优先级与合并
