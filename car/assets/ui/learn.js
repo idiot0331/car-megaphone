@@ -19,9 +19,9 @@ var TIP = {
 };
 /** 循环响多久 */
 function rounds(x) {
-  if (x.key === 'hazard') return x.out === false ? '关掉双闪即停' : '关灯即停，累计响满 20 秒后放慢';
-  var most = x.key === 'reverse' ? 90 : 20;
-  return x.out === false ? /^(reverse|left|right)$/.test(x.key) ? '最多 ' + most + ' 秒' : '隔 3 秒一次，最多 10 次' : (most > 20 ? '20 秒后放慢，' : '') + '最多 ' + most + ' 秒';
+  if (x.key === 'belt') return x.out === false ? '隔 3 秒一次，最多 10 次' : '最多 20 秒';
+  var lamp = x.key !== 'reverse';
+  return (lamp ? '关灯即停，' : '') + (x.out === false ? '' : '20 秒后放慢，') + '最多 ' + (lamp ? '3 分钟' : '90 秒');
 }
 /** 「没关好」要看的几处，一处一格，点一下识别 */
 var PLACE = {open: '开着', shut: '关着', wait: '暂无数据', '': '未识别'};

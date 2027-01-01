@@ -519,21 +519,31 @@ final class MusicEngine {
 
     /** 重开和原地续播都先过这一关，车内播放不受限制。 */
     private boolean cooling(long now) {
-        long rest = outside ? limit.rest(now) : 0;
-        if (rest == 0) return false;
-        error = restMessage(rest);
+        String no = outside ? tired(now) : "";
+        if (no.length() == 0) return false;
+        error = no;
         return true;
+    }
+
+    /** 车外这会儿还不能放歌，为什么；空 = 能放。原车喇叭和别的声音一起算，USB 声卡只看放歌的时长 */
+    private String tired(long now) {
+        long rest = limit.rest(now);
+        return rest > 0 ? restMessage(rest) : usbMode ? "" : Fuse.CAR.refuseOpen(now);
     }
 
     private final Runnable cutoff = new Runnable() {
         @Override public void run() {
-            if (!outside || !playing && !loading) return;
-            pausedByFocus = hush = false;
-            doPause();
-            Log.w(TAG, "车外连着放歌到头了，停");
-            TalkHost.get(app).warn("已连续放歌 " + MusicLimit.MOST_MS / 60000 + " 分钟，自动停止。请过一会儿再放");
+            if (outside && (playing || loading)) enough("已连续放歌 " + MusicLimit.MOST_MS / 60000 + " 分钟，自动停止。请过一会儿再放");
         }
     };
+
+    /** 车外放到头了：停在这里，不接着放下一首 */
+    private void enough(String why) {
+        pausedByFocus = hush = false;
+        doPause();
+        Log.w(TAG, "车外放歌到头了，停");
+        TalkHost.get(app).warn(why);
+    }
 
     private void startClock(long at) {
         h.removeCallbacks(cutoff);
@@ -598,8 +608,8 @@ final class MusicEngine {
                     o.open();
                     if (g != gen) break;
                     final long launchAt = Fuse.now();
-                    long rest = limit.rest(launchAt);
-                    if (rest > 0) { fail(g, restMessage(rest)); return; }
+                    String no = tired(launchAt);
+                    if (no.length() > 0) { fail(g, no); return; }
                     o.launch();
                     up = System.currentTimeMillis();
                     outOn = true;
@@ -644,6 +654,13 @@ final class MusicEngine {
         long check = System.currentTimeMillis() + 1000;
         while (g == gen) {
             sleep(20);
+            long now = Fuse.now();
+            Fuse.CAR.ring(60, now);
+            final String full = Fuse.CAR.fullOpen(now);
+            if (full.length() > 0) {
+                h.post(new Runnable() { @Override public void run() { if (g == gen) enough(full); } });
+                return true;
+            }
             d.heard(o.heardByte());
             if (o.heardByte() >= m.bytes()) {
                 sleep(300);

@@ -414,7 +414,7 @@ final class Sing {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         MusicEngine music = MusicEngine.get(app);
         TalkHost host = TalkHost.get(app);
-        Fuse.Stream usbVoice = new Fuse.Stream();
+        Fuse.Stream usbVoice = new Fuse.Stream(Fuse.USB);
         UsbSpeaker.VoiceCard card = new UsbSpeaker.VoiceCard();
         long due = 0, again = 0;
         for (int turn = 0; router == Thread.currentThread(); turn++) {
@@ -461,12 +461,13 @@ final class Sing {
             if (b == null) continue;
             boolean voice = LiveTalk.heard(b);
             /* 没放歌，唱多久没有尽头，手机又可能挨着喇叭绕成一圈：和一直开着的麦克风一样，响到头就关，要人再点一次 */
-            if (!on && !usbSong && voice && now > again && Fuse.heat(Fuse.now()) >= Fuse.LOOP_MS) {
+            String full = !on && !usbSong && voice && now > again ? (route == UsbSpeaker.VoiceRoute.USB ? Fuse.USB : Fuse.CAR).fullOpen(Fuse.now()) : "";
+            if (full.length() > 0) {
                 if (road != null) { road.close(true); road = null; }
                 closeUsb();
                 again = now + 5000;
-                for (Mic m : mics) if (m.far) m.bye(Fuse.HOT);
-                host.warn(Fuse.HOT);
+                for (Mic m : mics) if (m.far) m.bye(full);
+                host.warn(full);
                 continue;
             }
             if (voice) {
@@ -483,7 +484,7 @@ final class Sing {
                 UsbSpeaker.Stream s = usbOut;
                 if (s != null) {
                     usbSolo = !usbSong;
-                    /* 没放歌时和走原车通道一样记在保险丝上，响够一分钟就关 */
+                    /* 没放歌时也记在保险丝上，响够一分钟就关 */
                     if (!usbSong && voice) usbVoice.ring(ExtStream.BLK_MS, Fuse.now());
                     s.write(b);
                 }

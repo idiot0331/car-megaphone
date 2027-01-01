@@ -57,9 +57,9 @@ final class PhoneLink {
             "state", "setup", "shout_mode", "fx", "say", "play", "stop", "volume",
             "sound/delete", "sound/rename", "sound/builtins", "music", "music/play", "music/toggle",
             "music/step", "music/seek", "music/level", "music/again", "music/cut", "music/way", "music/key", "music/queue", "music/lyrics", "scene", "scene/set", "scene/test", "scene/learn", "scene/trial",
-            "takes", "takes/save", "takes/drop", "listen", "voice", "settings", "hd", "diag", "bg", "bg/clear", "book", "mind", "cars", "auto", "sing", "rev", "quit"));
+            "takes", "takes/save", "takes/drop", "listen", "voice", "settings", "hd", "diag", "bg", "bg/clear", "book", "mind", "cars", "auto", "sing", "rev", "morph", "quit"));
     /** 要好几秒的，另开线程，别挡住调音量 */
-    private static final Set<String> SLOW = new HashSet<String>(Arrays.asList("sound/builtins", "diag", "mind", "cars", "auto", "quit"));
+    private static final Set<String> SLOW = new HashSet<String>(Arrays.asList("sound/builtins", "diag", "mind", "cars", "auto", "morph", "quit"));
 
     private final Context app;
     private final SharedPreferences sp, book;
@@ -467,7 +467,7 @@ final class PhoneLink {
             while (!dead) {
                 if (known != Scenes.get(app).book().rev()) { known = Scenes.get(app).book().rev(); event("{\"t\":\"book\"}"); }
                 if (mind != h.mindAt()) { mind = h.mindAt(); event("{\"t\":\"mind\"}"); }
-                boolean busy = ExtPlayer.get().current() != null, own = h.micBusy(), song = h.songOn();
+                boolean busy = ExtPlayer.get().current() != null || Morph.busy(), own = h.micBusy(), song = h.songOn();
                 String now = h.sig() + (busy ? "b" : "") + (own ? "o" : "") + (song ? "s" : "");
                 if (!now.equals(last)) {
                     last = now;

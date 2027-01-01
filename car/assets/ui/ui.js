@@ -231,6 +231,7 @@ var NOEXT = '车外喇叭还没适配，声音先在车里放';
 function stageState() {
   var t = S.talk;
   if (t.on) return t.deferred ? 'send' : S.sandbox ? 'dry' : t.started ? 'air' : 'wait';
+  if (S.morph.busy) return 'turn';
   if (S.rec.state === 'rec') return 'rec';
   if (S.now && S.now.kind === 'take') return S.sandbox ? 'dry' : 'take';
   if (S.shout_mode !== 'rec') return 'idle';
@@ -252,6 +253,7 @@ V.talk = {
     var end = t.kind === 'hold' ? '松手结束' : '点一下结束';
     var T = {
       idle: ['按住说话', send ? '松手后播到车外，点一下可以一直开着' : '边说边播，松手停，点一下可以一直开着'],
+      turn: ['<i class="spin"></i>正在变声', '换好就' + (S.sandbox || S.noext ? '在车里播' : '播到车外')],
       send: ['正在录', (t.kind === 'hold' ? '松手' : '点一下') + (S.sandbox ? '在车里播放' : '播到车外') + (t.kind === 'hold' ? '，滑开松手取消' : '')],
       wait: ['请讲', '已经在录，车外马上响'],
       air: ['车外正在响', t.leaky ? '有回声，已自动调小。关上车窗或用「松手播出」会更响' : end + (t.kind === 'latch' ? '，25 秒没人说话自动关' : '')],
@@ -269,7 +271,7 @@ V.talk = {
     put($('.more', st), s === 'ready' ? '<div class="acts">' + btn('recListen', S.rec.preview ? '停' : '听一遍', '', S.rec.preview ? 'stop' : 'play')
       + btn('recSend', '播给车外', 'go', 'horn') + btn('recRedo', '重录', '', 'mic') + btn('recSave', '存起来', '', 'star') + '</div>'
       : s === 'send' && t.kind === 'latch' && !far ? '<div class="acts one">' + btn('drop', '取消', 'ghost', 'x') + '</div>'
-      : s === 'take' || (s === 'dry' && !t.on) ? '<div class="acts one">' + btn('stop', '停止', 'hi', 'stop') + '</div>'
+      : s === 'take' || s === 'turn' || (s === 'dry' && !t.on) ? '<div class="acts one">' + btn('stop', '停止', s === 'take' ? 'hi' : 'ghost', 'stop') + '</div>'
       : !S.mic ? '<div class="perm">' + btn('perm', '没有麦克风权限，点这里允许', 'hi') + '</div>' : '');
     put($('.tool'), JIG.on ? '<p class="tip">按住拖动换位置，拖竖条改宽窄</p>' + (S.home ? btn('homeBack', '恢复默认布局') : '') + btn('jigEnd', '完成', 'hi') : '');
     put($('.mode'), seg('mode', S.shout_mode, MODES));
@@ -280,13 +282,15 @@ V.talk = {
       + (S.quick.length < JIG_MOST ? '<button class="say add" data-do="goPick">' + (S.quick.length ? '再加几句' : '添加常用句') + '</button>' : ''));
     if (!drag) put($('.vol'), lvl('talk', '喊话音量', S.vol.talk));
     put($('.last'), wide('takes', '最近说过的', '', 'past'));
-    put($('.fx'), wide('fxs', '效果：' + FX[S.fx][1], S.fx ? 'hi' : '', 'pulse'));
+    var turn = send && morphName();
+    put($('.fx'), wide('fxs', turn ? '变声：' + turn + (S.fx ? '，' + FX[S.fx][1] : '') : '效果：' + FX[S.fx][1], turn || S.fx ? 'hi' : '', 'pulse'));
     homePaint();
   },
   draw: function () {
     var c = $('#stage .wv'), s = $('#stage').dataset.s, k = $('#stage .clock');
     if (!c || !s) return;
     if (s === 'idle' || s === 'recidle') { drawFlat(c, css('--s3'), HM.hole); put(k, ''); }
+    else if (s === 'turn') { drawFlat(c, V.talk.ink, 0); put(k, ''); }
     else if (s === 'ready') {
       var at = S.rec.preview ? (S.rec.preview_ms + since()) / S.rec.dur : -1;
       drawTake(c, S.rec.outline, at, V.talk.ink, css('--s3'));
@@ -356,15 +360,16 @@ function fxVoices() {
 function fxSheet() {
   sheet('声音效果', function () {
     var v = voiceHas(), cur = v ? v.now : 'f', list = fxVoices();
-    return '<div class="pick big fx5">' + FX.map(function (x) {
+    return '<div class="halves"><div><div class="pick big fx5">' + FX.map(function (x) {
       return '<button class="' + (x[0] === S.fx ? 'cur' : '') + '" data-do="fx:' + x[0] + '">' + x[1] + '</button>';
     }).join('') + '</div><p class="para">用于喊话和录音，喊话中也能换。</p>'
-      + '<div class="sub" style="margin-top:.28rem">内置音频音色（当前：' + esc(voiceName() || '普通话 女声') + '）</div>'
+      + morphLine()
+      + '</div><div><div class="sub">内置音频音色（当前：' + esc(voiceName() || '普通话 女声') + '）</div>'
       + '<div class="pick">' + list.map(function (o) {
         return '<button class="cut ' + (o.id === cur ? 'cur' : '') + '" data-do="voiceUse:' + esc(o.id) + '">' + esc(o.name) + '</button>';
       }).join('') + '</div>'
-      + '<div class="foot" style="margin-top:.12rem"><button class="btn hi vbtn" data-do="voices">' + svg('swap') + '<span class="cut">全部内置音频音色</span></button></div>';
-  });
+      + '<div class="foot" style="margin-top:.12rem"><button class="btn hi vbtn" data-do="voices">' + svg('swap') + '<span class="cut">全部内置音频音色</span></button></div></div></div>';
+  }, 0, 'wide');
   sheetKind = 'fx';
   if (!SAY.voice) voicePull();
 }
@@ -413,7 +418,7 @@ V.sound = {
       return '<button data-do="' + x[0] + '">' + svg(x[2]) + x[1] + '</button>';
     }).join('') + '</div><div class="grow"></div>'
       + (kind === 'say' ? '<div class="lab">内置音频音色（方言、拟人、角色）</div><button class="btn hi vbtn" data-do="voices">' + svg('swap') + '<span class="cut">换音色：' + esc(voiceName() || '正在读取') + '</span></button>'
-        : '<div class="line" style="border:0"><div><div class="t">循环播放</div><div class="d">最多一分钟，再点一下停止</div></div>' + sw('loop', loop) + '</div>')
+        : '<div class="line" style="border:0"><div><div class="t">循环播放</div><div class="d">最多响 ' + lasts(S.guard.loop) + '，再点一下停止</div></div>' + sw('loop', loop) + '</div>')
       + (kind === 'say' ? lvl('talk', '喊话音量', S.vol.talk) : lvl('sfx', '音效音量', S.vol.sfx))
       + (edit ? btn('edit:', '完成', 'hi') : '<div class="two">' + btn('edit:home', '挑到首页') + ((kind === 'say' ? own : sfx).length ? btn('edit:manage', '改名、删除') : '') + '</div>'));
   },
@@ -759,6 +764,7 @@ var P = {
   voice: function () {
     return '<div class="vols">' + lvl('talk', '喊话、行车语', S.vol.talk) + lvl('sfx', '音效', S.vol.sfx) + lvl('scene', '场景音', S.vol.scene) + '</div>'
       + line('内置音频音色', '当前：' + esc(voiceName() || '普通话 女声') + '，支持热门拟人、趣味角色和各地口音', btn('voices', '换音色', 'hi', 'swap'))
+      + morphLine()
       + line('高清音质', '录音、行车语和音效更清晰' + (U.hd.way ? '' : '，要先试听'), btn('hd', U.hd.way ? '已打开' : '试听', U.hd.way ? '' : 'hi'))
       + line('车内音效兼容', '声浪或演练无声时开启，可能短暂停下音乐', btn('listen:cabin-test', S.cabin === 'cabin-test' ? '停止' : '车内试听') + sw('set.cabin_fix', U.cabin_fix))
       + line('喊话降噪', '风噪、路噪大时打开', sw('set.nr', U.nr))
@@ -790,6 +796,7 @@ var P = {
     return line(ok ? (u.on ? 'USB 声卡已接通' : '已接通') : S.link ? '接不通' : '还没连接', ok ? (u.on ? esc(u.name) : '') : S.link ? esc(S.link) : '点右边测试', btn('horn', '车外响一声', 'hi', 'horn'))
       + usbRow
       + (u.on ? '' : line('喇叭预热', '防止车外听不到开头', btn('wake', U.wake.ms ? '提前 ' + sec(U.wake.ms) + ' 秒' : '未开启')))
+      + (S.guard.usb ? '' : line('播放时长上限', guardNow(), btn('guard', '调整')))
       + line('演练模式', '声音只在车里响', sw('mode', S.sandbox))
       + line('车外放歌和唱歌', S.music ? '「唱歌」里的歌从车外喇叭播放，不要长时间大音量播放' : '「唱歌」里的歌从车内音响播放。车外喇叭长时间放歌可能损坏', sw('music', S.music))
       + line('原车锁车提示音', '由原车播放，这里关不掉。不想响两次，可以关掉「锁车」场景音')
@@ -1358,7 +1365,7 @@ var Do = {
 
   music: function (v) {
     if (v !== '1') return api('settings', {music_on: false}).then(refresh);
-    hornSheet('song', '换到车外后，歌和人声只从车外喇叭出来。唱几首歇一会儿，音量不要超过 8。', function () {
+    hornSheet('song', '换到车外后，歌和人声只从车外喇叭出来。唱几首歇一会儿，音量不要超过 8。' + guardSong('「设置 → 车外喇叭」'), function () {
       api('settings', {music_on: true, sure: true}).then(function (d) { if (d.ok) toast('已换到车外播放'); refresh(); songPull(false); });
     });
   },
@@ -1477,7 +1484,18 @@ var Do = {
   mindSend: function () { var t = $('#askText').value.trim(); if (!t) return toast('请输入文字'); closeSheet(); mindAsk(t); },
   mindHelp: function () { closeSheet(); mindAsk(QUICK[7][1]); }
 };
-Object.assign(Do, MindDo, AutoDo, SongDo, RevDo, VoiceDo);
+function guardSave(b) { return api('settings', b).then(function (d) { return refresh().then(function () { return d; }); }); }
+/* ---- 变声，车机这一头。共用的在 morph.js ---- */
+
+function morphHas() { return S.morph; }
+function morphApi(b) { return api('morph', b).then(function (d) { return b.op ? refresh().then(function () { return d; }) : d; }); }
+function morphCar() { return true; }
+function morphWay() { return S.shout_mode === 'send' ? null : [MODES.filter(function (x) { return x[0] === S.shout_mode; })[0][1], 'mode:send', '改为松手播出']; }
+function morphNote() { return '账号较长，建议在手机端「设置 → 变声」里填，会自动发到车机。'; }
+/* 车机上没有浏览器 */
+function morphWeb() { return ''; }
+function morphLine() { var n = morphName(); return line('变声', n ? '正在用：' + esc(n) : '松手播出时，换成另一种声音', btn('morph', n ? '更换' : '设置')); }
+Object.assign(Do, MindDo, AutoDo, SongDo, RevDo, VoiceDo, GuardDo, MorphDo);
 
 /* ---- AI 助手，车机这一头。共用的在 mind.js ---- */
 
@@ -1666,7 +1684,7 @@ function paint() {
     put(b, svg(names[k][1]) + names[k][0] + (k === 'setup' && S.news ? NEW : ''));
   });
   /* 只要车外有声音，左下角这一块就是橙色的「停止」，在哪一页都一样 */
-  var t = S.talk, what = t.on ? t.deferred ? '正在录' : t.kind === 'sing' ? '正在唱歌' : t.src === 'phone' ? '手机在说话' : '正在喊话' : S.now ? S.now.label : S.song ? '正在放歌' : S.inside || (S.mics ? 'K 歌话筒开着' : S.rev.on ? S.rev.name : ''), st = $('#stop');
+  var t = S.talk, what = t.on ? t.deferred ? '正在录' : t.kind === 'sing' ? '正在唱歌' : t.src === 'phone' ? '手机在说话' : '正在喊话' : S.now ? S.now.label : S.morph.busy ? '正在变声' : S.song ? '正在放歌' : S.inside || (S.mics ? 'K 歌话筒开着' : S.rev.on ? S.rev.name : ''), st = $('#stop');
   st.className = !what ? '' : S.sandbox || t.deferred || !(t.on || S.now || S.song && S.music || S.rev.on && S.rev.out) ? 'live dry' : 'live';
   put(st, what ? svg('stop') + '<div class="b">' + (t.deferred ? '取消' : '停止') + '</div><div class="cut">' + esc(what) + '</div>'
     : S.noext ? '车外喇叭<br>还没适配' : S.sandbox ? '演练模式<br>车外不会响' : S.link === 'ok' ? '车外喇叭<br>已接通' : S.link ? '车外喇叭<br>接不通' : '');

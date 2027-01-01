@@ -69,8 +69,8 @@ function voiceView() {
     + (places.length ? '<div class="vsec">各地口音</div><div class="voxes">' + places.map(function (g) { return '<div class="vox"><b class="b cut">' + esc(g[0]) + '</b>' + g[1].map(function (o) { return chip(o, false); }).join('') + '</div>'; }).join('') + '</div>' : '')
     + '<p class="para">角色和口音是用 AI 合成的，和当地人说的会有出入。</p>';
 }
-/* 下着的时候要看进度 */
-setInterval(function () { if (!document.hidden && sheetKind === 'voice' && voiceNet().id) voicePull(); }, 700);
+/* 下着的时候要看进度。加 window 是因为它在 ui.js 里，页面打开得慢时那边还没加载 */
+setInterval(function () { if (!document.hidden && window.sheetKind === 'voice' && voiceNet().id) voicePull(); }, 700);
 
 /** 这一页的按钮，各自并进 ui.js 的 Do 里 */
 var VoiceDo = {

@@ -72,6 +72,8 @@ final class BallTalk {
     private final PhoneMic phone;
     /** 不为空 = 松手播出，录到的都先存在这里 */
     private final ByteArrayOutputStream take;
+    /** 要变声的，边说边送去识别。空 = 不变声 */
+    private volatile MorphJob morph;
     private volatile Listener listener;
     private final BlockingQueue<Out> queue = new ArrayBlockingQueue<Out>(WAITING * NEAR + 1);
 
@@ -84,6 +86,7 @@ final class BallTalk {
     private volatile LiveTalk live;
     private volatile LocalSpeaker local;
     private volatile UsbSpeaker.Stream usb;
+    private final Fuse.Stream card = new Fuse.Stream(Fuse.USB);
     private volatile String fail = "";
 
     private final Talking talking = new Talking(REC_RATE);
@@ -192,9 +195,10 @@ final class BallTalk {
         boolean song = song() != null, record = defer && kind != SING && !song;
         if (!record && !song && !TalkHost.isSandbox()) {
             /* 按住说的最多说到松手，还放得下几秒就让说；点开就不管的，要歇得差不多才让开 */
-            long rest = kind == HOLD ? Fuse.rest(5000, Fuse.now()) : Fuse.restOpen(Fuse.now());
-            if (rest > 0) {
-                l.onTalkState(false, Fuse.later(rest));
+            Fuse f = UsbSpeaker.fuse();
+            String no = kind == HOLD ? f.refuse(5000, Fuse.now()) : f.refuseOpen(Fuse.now());
+            if (no.length() > 0) {
+                l.onTalkState(false, no);
                 return null;
             }
         }
@@ -225,6 +229,7 @@ final class BallTalk {
             near = new Loud(OUT_RATE, 30, kind() == SING ? 1.5 : Loud.push(WavUtil.effectiveLiveLevel()));
         }
         setFx(kind() == SING && WavUtil.voiceMode == WavUtil.VOICE_NORMAL ? WavUtil.VOICE_KTV : WavUtil.voiceMode);
+        if (take != null) morph = Morph.get(app).begin();
 
         /* 录音不等连接：连接要 1~2 秒，等它就会丢掉开口第一句 */
         recThread = new Thread(new Runnable() {
@@ -270,9 +275,13 @@ final class BallTalk {
     /** 该不该自己关了。@param piece 刚听完一小片 */
     private void check(boolean piece) {
         long now = Fuse.now();
-        int w = off.look(now, piece, song() != null, Fuse.heat(now));
+        Fuse f = fuse();
+        int w = off.look(now, piece, song() != null, kind() == HOLD ? f.full(now) : f.fullOpen(now));
         if (w != AutoOff.NO) end(w);
     }
+
+    /** 这一场从哪个喇叭响 */
+    private Fuse fuse() { return usb != null ? Fuse.USB : Fuse.CAR; }
 
     private void setFx(int mode) {
         fxMode = mode;
@@ -361,6 +370,8 @@ final class BallTalk {
                     if (l != null) l.rouse(ExtPlayer.get().humReady());
                 }
                 LiveMeter.push(buf, n, REC_RATE);
+                MorphJob m = morph;
+                if (m != null) m.feed(buf, n);
                 acc.write(buf, 0, n);
                 frames += n / 2;
 
@@ -544,7 +555,7 @@ final class BallTalk {
                 UsbSpeaker.Stream u = usb;
                 if (c == GAP) { if (s != null) s.gap(); }
                 else if (s != null) s.push(c.pcm, OUT_RATE, c.voice);
-                else if (u != null) u.write(c.pcm);
+                else if (u != null) send(u, c.pcm);
                 else if (spk != null) spk.write(c.pcm);
             } catch (Exception e) {
                 Log.w(TAG, "推流中断: " + e.getMessage());
@@ -553,6 +564,14 @@ final class BallTalk {
                 return;
             }
         }
+    }
+
+    /** 从 USB 声卡放一片。和原车喇叭一样记时长，见 {@link LiveTalk} 里的 full()：响到头会自己关麦，这里是最后一道 */
+    private void send(UsbSpeaker.Stream u, byte[] pcm) {
+        long now = Fuse.now();
+        if (Fuse.USB.blocked(now)) return;
+        if (LiveTalk.heard(pcm)) card.ring(pcm.length * 500 / OUT_RATE, now);
+        u.write(pcm);
     }
 
     /** 松手：不再收新片，但已入队的推完再停（保住最后半句） */
@@ -564,7 +583,7 @@ final class BallTalk {
         if (!stopping.compareAndSet(false, true)) return;
         why = w;
         stopFlag = true;
-        if (w != AutoOff.NO) Log.w(TAG, "自动关麦：" + AutoOff.NAMES[w] + "，开了 " + elapsedMs() / 1000 + " 秒，" + off.still(Fuse.now()) / 1000 + " 秒没人说话，车外连着响了 " + Fuse.heat(Fuse.now()) / 1000 + " 秒");
+        if (w != AutoOff.NO) Log.w(TAG, "自动关麦：" + AutoOff.NAMES[w] + "，开了 " + elapsedMs() / 1000 + " 秒，" + off.still(Fuse.now()) / 1000 + " 秒没人说话，车外连着响了 " + fuse().heat(Fuse.now()) / 1000 + " 秒");
         /* 手机一直开着的话，这边关了它下一句又会打开，让它也停下来 */
         if (phone != null && (w == AutoOff.HOT || w == AutoOff.LONG && kind() != HOLD)) PhoneLink.get(app).pause(off.say(w, false));
         if (phone != null) phone.close();       // 已经收到的照样送完，后面来的不要了
@@ -593,19 +612,37 @@ final class BallTalk {
     /** 松手播出：录完了，整段处理好交给车外。没松手、自己停下来的不播，留在「最近说过的」里 */
     private void sendTake() {
         while (!queue.offer(END)) queue.poll();
+        joinQuiet(startThread, 3000);          // 它会把正在放的停掉，那一下不能算成「别播这句」
+        int halts = ExtPlayer.halts();
         long t0 = System.currentTimeMillis();
         Clip c = dropped ? null : RecShout.tidy(take.toByteArray());
         /* 手机中途断线的，已经收到的照样播 */
         if (c != null) fail = "";
         String say = off.say(why, c != null);
         if (c == null && !dropped && fail.length() == 0 && say.length() == 0) fail = RecShout.TOO_SHORT;
-        if (CURRENT == this) CURRENT = null;
         boolean play = c != null && AutoOff.plays(why);
-        Log.did("软件", "关麦：" + (c == null ? "没有录到" : "录了 " + c.ms() / 100 / 10.0 + " 秒" + (play ? "，播给车外" : "，没有播")) + (why == AutoOff.NO ? "" : "，自己关的，" + AutoOff.NAMES[why]));
+        String no = play ? UsbSpeaker.fuse().refuse(c.ms(), Fuse.now()) : "";
+        MorphJob m = morph;
+        boolean turn = m != null && play && no.length() == 0;
+        if (turn) Morph.hold(m); else if (m != null) m.cancel();
+        if (CURRENT == this) CURRENT = null;
+        Log.did("软件", "关麦：" + (c == null ? "没有录到" : "录了 " + c.ms() / 100 / 10.0 + " 秒" + (turn ? "，变声后播给车外" : play ? "，播给车外" : "，没有播")) + (why == AutoOff.NO ? "" : "，自己关的，" + AutoOff.NAMES[why]));
         if (c != null) Log.w(TAG, "松手播出 录了 " + take.size() / (REC_RATE / 500) + "ms，掐头去尾剩 " + c.ms() + "ms，处理用了 " + (System.currentTimeMillis() - t0) + "ms" + (play ? "" : "，没松手，不播"));
         /* 手机一直开着、周围又吵，一段接一段播到放不下了：让手机也歇一会儿 */
-        if (play && phone != null && Fuse.rest(c.ms(), Fuse.now()) > 0) PhoneLink.get(app).pause(Fuse.HOT);
-        if (play) TalkHost.get(app).sendClip(c);
+        if (no.length() > 0 && phone != null) PhoneLink.get(app).pause(no);
+        if (turn) {
+            listener.onTalkState(false, say);          // 换好要几秒，先告诉界面和手机已经松手了
+            boolean out = false;
+            try {
+                Clip x = Morph.get(app).turn(m, c, halts);
+                out = x != null;
+                if (out) TalkHost.get(app).sendClip(c = x, halts);
+                else if (CURRENT == null && !ExtPlayer.get().busy()) ExtPlayer.get().hush();          // 垫着的低音，又在说的、又在放的接着用
+            } finally { Morph.over(m, out); }
+            keep(c);
+            return;
+        }
+        if (play) TalkHost.get(app).sendClip(c, halts);
         else ExtPlayer.get().hush();
         listener.onTalkState(false, fail.length() > 0 ? fail : say);
         keep(c);

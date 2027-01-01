@@ -37,6 +37,8 @@ final class AutoOff {
     private final boolean defer, key, sure;
     private volatile long loudAt, beatAt, songAt;
     private volatile int beats;
+    /** 车外响到头了，为什么，见 Fuse */
+    private volatile String hot = "";
 
     /**
      * @param key  方向盘键按的
@@ -64,14 +66,14 @@ final class AutoOff {
      * 隔一会儿来看一次。
      * @param piece 刚听完一小片（0.5～1 秒）。只有这时候才判断「停下来不说了」，不然正说着的这一片还没算进来
      * @param song  车外正在放歌
-     * @param heat  车外喇叭连着响了多久，见 Fuse
+     * @param full  车外喇叭响到头了就是为什么，空 = 还能响，见 {@link Fuse#full}
      */
-    int look(long now, boolean piece, boolean song, long heat) {
+    int look(long now, boolean piece, boolean song, String full) {
         long ms = now - down, still = now - loudAt;
         if (song) songAt = now;
         if (ms >= most()) return LONG;
         /* 叠在歌上的跟着歌走；先录后播的，录的时候车外没响 */
-        if (!song && !defer && heat >= (kind == HOLD ? Fuse.MOST_MS : Fuse.LOOP_MS)) return HOT;
+        if (!song && !defer && full.length() > 0) { hot = full; return HOT; }
         if (kind == SING && songAt > 0 && now - songAt > SONG_MS) return NOSONG;
         if (kind != HOLD && !song && still > IDLE_MS) return IDLE;
         if (!key || ms < BEAT_MS) return NO;
@@ -90,7 +92,7 @@ final class AutoOff {
         switch (why) {
             case LONG: return (defer ? "录满 1 分钟，已自动停止" : "麦克风已打开 " + MOST_MS[kind] / 60000 + " 分钟，自动关闭") + there;
             case IDLE: return "长时间没人说话，麦克风已关闭" + there;
-            case HOT: return Fuse.HOT + "，麦克风已关闭";
+            case HOT: return Fuse.mic(hot);
             case NOSONG: return "歌曲已停止，麦克风已关闭";
             default: return "";
         }

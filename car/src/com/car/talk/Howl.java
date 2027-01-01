@@ -205,8 +205,8 @@ final class Howl {
             if (TalkHost.isSandbox()) return TalkHost.muted();
             if (TalkHost.get(app).driving()) return "停车后才能在车外播放";
             if (m == Revs.FOLLOW) return "「跟随行车」只能在车内播放";
-            long rest = Fuse.restOpen(Fuse.now());
-            if (rest > 0) return Fuse.later(rest);
+            String no = UsbSpeaker.fuse().refuseOpen(Fuse.now());
+            if (no.length() > 0) return no;
         }
         if (b.has("volOut")) TalkHost.get(app).hot(volOut, b.optInt("volOut"));
         String was = car;
@@ -262,8 +262,8 @@ final class Howl {
         if (mode != Revs.FOLLOW && TalkHost.get(app).driving()) return DRIVING;
         if (out) {
             if (TalkHost.isSandbox()) out = false;
-            long rest = out ? Fuse.restOpen(Fuse.now()) : 0;
-            if (rest > 0) return Fuse.later(rest);
+            String no = out ? UsbSpeaker.fuse().refuseOpen(Fuse.now()) : "";
+            if (no.length() > 0) return no;
         }
         if (mode == Revs.FOLLOW) out = false;
         if (player == null) { looked = ended = 0; hush = false; }
@@ -510,6 +510,14 @@ final class Howl {
 
     // ---------------------------------------------------------------- 车外
 
+    /** 车外响到头了：停下来，说为什么 */
+    private boolean full(Fuse f) {
+        String why = f.fullOpen(Fuse.now());
+        if (why.length() == 0) return false;
+        stop(why);
+        return stopping = true;
+    }
+
     private void far() throws IOException {
         if (UsbSpeaker.isUsbReady()) { farUsb(); return; }
         float[] l = new float[PART], r = new float[PART];
@@ -526,7 +534,7 @@ final class Howl {
             while (running() && out && !TalkHost.isSandbox()) {
                 if (!look()) { done = true; break; }
                 if (f.bad) throw new IOException("连不上车外喇叭");
-                if (Fuse.heat(Fuse.now()) >= Fuse.LOOP_MS) { stop(Fuse.HOT); stopping = true; break; }
+                if (full(Fuse.CAR)) break;
                 part(l, r, 1);
                 b = horn.feed(l, r, PART, Render.gain(volOut));
                 for (int i = 0; i < b.length; ) {
@@ -557,13 +565,13 @@ final class Howl {
         ExtPlayer.get().stop(400);
         TalkHost.get(app).watch();
         AudioTrack t = LocalSpeaker.openUsb(RATE, AudioFormat.CHANNEL_OUT_STEREO, 200, dev);
-        Fuse.Stream sound = new Fuse.Stream();
+        Fuse.Stream sound = new Fuse.Stream(Fuse.USB);
         t.play();
         usbLoud = true;
         try {
             while (running() && out && !TalkHost.isSandbox() && UsbSpeaker.isUsbReady()) {
                 if (!look()) break;
-                if (Fuse.heat(Fuse.now()) >= Fuse.LOOP_MS) { stop(Fuse.HOT); stopping = true; break; }
+                if (full(Fuse.USB)) break;
                 part(l, r, SingFx.song(volOut));
                 for (int i = 0; i < PART; i++) {
                     b[i * 2] = (short) (l[i] * 32000);

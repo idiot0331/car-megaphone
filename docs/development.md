@@ -65,7 +65,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 | 版本号不变，软件有改动 | 自动加 pre 号，如 1.9.0 pre1 |
 | 只改文档、测试、流程、`cars/`、`car/assets/radio.json` | 只测试，不发布 |
 
-- **换版本号**：运行 `bash tools/version.sh stamp 1.10.0 11000`，会修改两个 `AndroidManifest.xml` 和 `AppVersion.java`，再在 `CHANGELOG.md` 加一节。`versionCode` = 主版本×10000 + 次版本×100 + 修订号×10
+- **换版本号**：运行 `bash tools/version.sh stamp 1.10.0 11000`，会修改两个 `AndroidManifest.xml` 和 `AppVersion.java`，再在 `CHANGELOG.md` 加一节。`versionCode` = 主版本×10000 + 次版本×100 + 修订号×10。修订号超过 9 时比上一版大 1，如 1.10.10 是 11091。以前各版的用 `bash tools/version.sh codes` 查看
 - **更新说明**：取 `CHANGELOG.md` 里对应的一节。发 pre 版时，新添的几条排在最前面；没有添加就用提交标题
 - **pre 版**也是正式发布，所有用户都会收到更新提醒。标签和文件名里写成 `v1.9.0.1`
 - **不要删除标签重新发布**，已更新的用户收不到。有问题就修改后再推送一次
@@ -229,7 +229,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 
 | 文件 | 作用 |
 |---|---|
-| `Motor`、`Engines` | 一台发动机的参数，全部 34 台的表 |
+| `Motor`、`Engines` | 一台发动机的参数，全部 48 台的表 |
 | `Revs` | 转速、挡位、离合、断油：踩多少油门，转速怎么变 |
 | `Roar` | 按转速算出声音：每次点火一个脉冲，经过排气管共振，再加进气、涡轮、机械增压、回火、回声 |
 | `Horn` | 换成车外喇叭放得出的 8 kHz 单声道 |
@@ -241,7 +241,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - 改了影响响度的数，用 `RoarCheck even` 重新量，把打印出来的表贴进 `Engines.EVEN`
 - 「跟随车速」用车型配置里标了 `live` 的信号：车速、刹车、实际挡位，见 [cars.md](cars.md)。坦克 400 的日志里没有油门和发动机转速，由 `Revs` 推算
 - 仪表不能大面积闪烁。断油一秒八次，放炮更密，画大块的东西要用 `revStep` 里缓过的 `lim`、`flash`、`puff`，不要直接用 `cut`。`browser.js` 的 `calm` 会检查
-- 车外走低延迟的那条路（见上一节），满 10 秒提醒，满 60 秒停。喊话、场景音、放歌要用车外时，声浪让开
+- 车外走低延迟的那条路（见上一节），满 10 秒提醒，到 `Fuse` 的上限停。喊话、场景音、放歌要用车外时，声浪让开
 - 仪表不用 canvas：车机的 WebView 里大块的 canvas 是黑的。底图、表盘、指针先在电脑上画成图片，刻度、数字和灯用 SVG
 
 增加一套仪表：
@@ -266,13 +266,28 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 - AI 不能直接操作。回答末尾的「操作：名称 参数」和 `mind.js` 的 `ACTS` 匹配时才显示为按钮。增加操作时在 `ACTS` 里加一行，再在两端 `ui.js` 的 `HELP` 里实现
 - 各家的地址和默认模型在 `mind.js` 的 `SITES` 里
 
+## 变声
+
+| 文件 | 作用 |
+|---|---|
+| `Morph` | 开关、设置、试听。松手以后把这一句交给 `MorphJob`，没成的播原声 |
+| `MorphJob` | 一句话：按下就连上，边说边送去识别，松手后把文字拿去合成。断了重连一次 |
+| `Volc`、`Ws` | 火山引擎的消息格式、WebSocket 连接 |
+| `MorphSet`（两端共用） | 账号和音色，存在不备份的目录里。手机没连车机时先存在手机上，连上就送过去，手机上不留 |
+| `morph.js` | 页面、教程、音色表 |
+
+- 用「流式语音识别」和「语音合成 2.0」。它直接换音色的那项服务已经停了
+- 账号有两种：APP ID 加 Access Token，或者只有一个 API Key。界面只显示末尾四位；账号和听到的文字都不写进日志
+- 增加音色：在 `morph.js` 的 `MORPH` 里加，编号是官方音色表里的去掉开头的 `zh_` 和结尾的 `_uranus_bigtts`。用到新的字，运行 `tools/make-fonts.py`
+- 修改后运行 `car/test/pure_test.sh morph`，它在本机开一个假的火山引擎，不连外网
+
 ## 注意事项
 
 界面：
 
 - 车机的 WebView 是 Chromium 66，不支持 flex 的 `gap`、`clamp()`、`?.`、`??`，`contract_test.js` 会检查
 - 同一页的脚本共用全局变量，动作和函数不能重名，`tools/dups.js` 会检查
-- `auto.js`、`back.js`、`credit.js`、`guide.js`、`jig.js`、`learn.js`、`mind.js`、`song.js` 两端各有一份，内容必须一致。首页卡片的 `home.js` 和声浪的 `rev.js`、`dash.js` 只有车机端有
+- `auto.js`、`back.js`、`credit.js`、`guard.js`、`guide.js`、`jig.js`、`learn.js`、`mind.js`、`morph.js`、`song.js` 两端各有一份，内容必须一致。首页卡片的 `home.js` 和声浪的 `rev.js`、`dash.js` 只有车机端有
 - 使用声明、免责说明、参考的项目、贡献者写在 `credit.js`，首次安装和每次更新后弹出一次。有新的人提交代码时，把名字加进 `PEOPLE`，`contract_test.js` 会和提交记录核对
 - `back.js` 的裁剪换算要和 `Fit.java` 一致，用 `car/test/fit.txt` 核对。背景视频由原生画在网页下面，网页背景要透明
 - 界面、文档里提到的页面路径要真实存在，`contract_test.js` 会检查。改了界面名称，`Manual` 也要改
@@ -287,7 +302,7 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
 
 声音：
 
-- 车外喇叭长时间响可能损坏。播放到车外的声音都要在 `Fuse` 里计时；能持续播放的新功能还要接上 `TooLong` 的 10 秒提醒。场景音的次数由 `Often` 限制；麦克风由 `AutoOff`（车机）和 `Idle`（手机）关闭；手机收到车外声音的循环由 `Round` 识别
+- 车外喇叭长时间响可能损坏。播放到车外的声音都要在 `Fuse` 里计时：原车喇叭用 `Fuse.CAR`，上限能在设置里改；USB 声卡用 `Fuse.USB`，上限固定；还没开始放时，用 `UsbSpeaker.fuse()` 看现在是哪个。新加一处车外输出，`contract_test.js` 会不通过，确认计时了再改里面的表。能持续播放的新功能还要接上 `TooLong` 的 10 秒提醒。场景音的次数由 `Often` 限制；麦克风由 `AutoOff`（车机）和 `Idle`（手机）关闭；手机收到车外声音的循环由 `Round` 识别
 - 喇叭闲置后再播放，开头会丢失约一秒。`Outside` 会先放一段听不见的低音，时长为 `wakeMs`，可以用 `Tune` 测量。新加的播放要经过 `ExtPlayer` 或 `ExtStream`
 - 实时喊话先经过 `LiveGain`：放大人声，再减去 `EchoPath` 估算的回声。修改后运行 `car/test/pure_test.sh loop`
 - 完全退出和紧急恢复在 `Rescue` 里，使用单独的线程和连接，不依赖其他模块。车外的清理在 `Sweep`，只结束播放本软件文件的 `wave`。新加的车外文件要按 `Sweep` 能识别的前缀命名

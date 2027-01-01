@@ -641,9 +641,19 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
 
     // ---------------------------------------------------------------- 现在的样子
 
+    /** 日历的钟比走时的钟多走了多少，见 {@link #snap} */
+    private long drift = System.currentTimeMillis() - SystemClock.uptimeMillis();
+
     private SceneLogic.Snap snap() {
         SceneLogic.Snap s = new SceneLogic.Snap();
         s.now = System.currentTimeMillis();
+        /* 走时的钟停过、日历的钟没停，就是睡了一觉刚醒（LogTail 也这样认）。联网改了时间也会进来，不要紧 */
+        long d = s.now - SystemClock.uptimeMillis();
+        if (d - drift > 3000) {
+            Log.i(TAG, "车机睡了 " + (d - drift) / 1000 + " 秒，刚醒");
+            logic.woke(s.now);
+        }
+        drift = d;
         s.old = old;
         s.gear = read();
         float v = VehicleMonitor.speedKmh();
@@ -797,11 +807,9 @@ final class CarState implements VehicleMonitor.SignalListener, SignalWatch.Sink,
         return car.belted == null && known.contains("belt") ? Boolean.TRUE : car.belted;
     }
 
-    /** 车辆状态一变就记一行，事后才查得出「那一下为什么没响」。车速只记停着、慢、快 */
-    private boolean fast;
+    /** 车辆状态一变就记一行，事后才查得出「那一下为什么没响」。车速只记停着、在走 */
     private void record(SceneLogic.Snap s) {
-        fast = s.kmh > SceneLogic.TURN_KMH - (fast ? 4 : 0);          // 在 30 上下来回时，不要一秒记一行
-        String now = "挡位 " + (s.gear.length() == 0 ? "?" : s.gear) + (car.gear.length() > 0 ? "(" + car.gear + ")" : "") + (s.kmh < 1 ? "" : fast ? " 快" : " 慢") + "，电源 " + s.ignition + "，屏幕 " + (s.screen ? "亮" : "黑")
+        String now = "挡位 " + (s.gear.length() == 0 ? "?" : s.gear) + (car.gear.length() > 0 ? "(" + car.gear + ")" : "") + (s.kmh < 1 ? "" : " 在走") + "，电源 " + s.ignition + "，屏幕 " + (s.screen ? "亮" : "黑")
                 + "，锁 " + tell(s.locked) + "，防盗 " + tell(s.guard) + "，门 " + tell(s.door) + "，转向 " + s.turn + "，双闪 " + tell(s.hazard) + "，充电枪 " + tell(s.charge) + "，安全带 " + tell(s.belted) + "，电量 " + s.battery + (s.open.isEmpty() ? "" : "，开着 " + names(s.open));
         if (now.equals(seen)) return;
         seen = now;

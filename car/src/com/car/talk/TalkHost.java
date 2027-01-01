@@ -139,15 +139,16 @@ public class TalkHost {
         });
         StreamDsp.PRIOR_DELAY = sp.getInt("aec_delay", 0);
         ExtPlayer.route = new ExtPlayer.Route() {
-            @Override public boolean play(final ExtPlayer.Job j, ExtPlayer.Pcm src) {
+            @Override public boolean play(final ExtPlayer.Job j, ExtPlayer.Pcm src) throws IOException {
                 if (!isSandbox()) {
                     if (UsbSpeaker.isUsbReady()) {
                         Howl.free();
-                        byte[] pcm = src.get(Clip.MASTER);
-                        j.startAt = System.currentTimeMillis();
-                        j.sounding = true;
-                        UsbSpeaker.playOnce(pcm, Clip.MASTER, new LocalSpeaker.CancelCheck() {
-                            @Override public boolean isCancelled() { return j.stop || (j.hold != null && !j.hold.ok()); }
+                        ExtPlayer.get().other(j, Fuse.USB, src, Clip.MASTER, new ExtPlayer.Speaker() {
+                            @Override public void play(byte[] pcm, final ExtPlayer.Hold on) {
+                                UsbSpeaker.playOnce(pcm, Clip.MASTER, new LocalSpeaker.CancelCheck() {
+                                    @Override public boolean isCancelled() { return !on.ok(); }
+                                });
+                            }
                         });
                         return true;
                     }
@@ -377,8 +378,10 @@ public class TalkHost {
                     boolean live = t != null && BallTalk.isLive(), taking = rec.state() == RecShout.RECORDING || live && t.deferred();
                     boolean rev = howl.outside(), sung = Sing.get(app).loud(), loud = howl.loud() || !music.claims() && (sung || live && t.speaking() || j != null && j.sounding && !j.told && j.kind != ExtPlayer.SCENE);
                     if (!isSandbox()) {
-                        if (said.tick(taking, now)) warn("已说 10 秒。播放太久可能损伤车外喇叭，建议分几次说");
-                        if (out.tick(loud, now)) warn("车外已连续响 10 秒。播放太久可能损伤喇叭，建议停一会儿");
+                        long most = UsbSpeaker.isUsbReady() ? Fuse.USB.most() : Fuse.CAR.most();
+                        String why = most > 60000 ? "播放太久可能损伤车外喇叭" : "最多连续响 " + Fuse.span(most);
+                        if (said.tick(taking, now)) warn("已说 10 秒。" + (most > 60000 ? "" : "车外") + why + "，建议分几次说");
+                        if (out.tick(loud, now)) warn("已连续响 10 秒。" + why + "，建议停一会儿");
                     }
                     if (taking || live || j != null || rev || sung) quiet = now;
                     if (now - quiet < 3000) continue;
@@ -406,7 +409,7 @@ public class TalkHost {
 
     boolean talk(int kind, String src) {
         BallTalk.Listener l = new BallTalk.Listener() {
-            @Override public void onTalkState(boolean on, String msg) { if (!on) tell(msg, msg.startsWith(Fuse.HOT)); }
+            @Override public void onTalkState(boolean on, String msg) { if (!on) tell(msg, Fuse.told(msg)); }
         };
         stopCabin();
         watch();
@@ -493,11 +496,15 @@ public class TalkHost {
     }
 
     /** 播一段刚说的话 */
-    void sendClip(Clip c) { playOnce(RecShout.shaped(c), "你说的话", true); }
+    void sendClip(Clip c) { sendClip(c, ExtPlayer.halts()); }
+    /** @param halts 松手的时候喊停过几次。之后又喊停的，这一段就不播了 */
+    void sendClip(Clip c, int halts) { playOnce(RecShout.shaped(c), "你说的话", true, halts); }
 
     /** @param told 太长的话，录的时候已经提醒过 */
-    void playOnce(Clip c, String label, boolean told) {
+    void playOnce(Clip c, String label, boolean told) { playOnce(c, label, told, ExtPlayer.halts()); }
+    private void playOnce(Clip c, String label, boolean told, int halts) {
         ExtPlayer.Job j = new ExtPlayer.Job(ExtPlayer.SHOUT, "take", label);
+        j.born = halts;
         j.told = told;
         j.busyWaitMs = 2500;
         j.outline = LiveMeter.outline(c.pcm, 120);
@@ -561,6 +568,7 @@ public class TalkHost {
         if ((c.voice ? WavUtil.effectiveLiveLevel() : WavUtil.effectiveSfxLevel()) <= 0) {
             return errObj((c.voice ? "喊话" : "音效") + "音量为 0，请先调大");
         }
+        Morph.drop();
         /* 歌在放时叠到歌上，不用关麦；否则车外喇叭一次只能响一个 */
         if (BallTalk.isLive() && !music.claims()) BallTalk.endCurrent();
         j.busyWaitMs = 2500;
@@ -581,10 +589,11 @@ public class TalkHost {
         }, "ext-play").start();
     }
 
-    /** 停掉正在放的音效、录音或场景音；歌不受影响 */
+    /** 停掉正在放的、排着队的音效、录音和场景音，车里车外都停；歌不受影响 */
     void stopSound() {
         ExtPlayer.Job j = ExtPlayer.get().current();
-        if (j != null) j.stop = true;
+        Scenes.get(app).halt(j != null && j.kind == ExtPlayer.SCENE ? j.id : "");
+        ExtPlayer.get().halt();
     }
 
     /** 车外立刻安静。松手播出时录到一半的也不播；手机那边的常开跟着关掉 */
@@ -596,7 +605,6 @@ public class TalkHost {
         Sing.get(app).stop("车机停止了播放");
         rec.stopPreview();
         stopCabin();
-        Scenes.get(app).hush();
         AutoPlay.get(app).stop();
         howl.stop();
         if (howl.outside()) new Thread(new Runnable() { @Override public void run() { Howl.free(); } }, "howl-free").start();          // 车外的不等转速掉下来
@@ -637,9 +645,15 @@ public class TalkHost {
     private volatile int cabinSeq = 0;
 
     private void stopCabin() { cabinSeq++; cabinKey = ""; }
+    /** 正在放的是这一段就停掉。@return 停了没有 */
+    boolean uncabin(String key) {
+        if (!key.equals(cabinKey)) return false;
+        stopCabin();
+        return true;
+    }
 
     /** 在车里放一段；同一段再点一次就停 */
-    private void cabin(String key, final Clip c) {
+    void cabin(String key, final Clip c) {
         if (key.equals(cabinKey)) { stopCabin(); return; }
         final int seq = ++cabinSeq;
         cabinKey = key;
@@ -670,7 +684,7 @@ public class TalkHost {
         BallTalk t = BallTalk.CURRENT;
         int sig = (BallTalk.isLive() ? 1 : 0) | (t != null && t.isStarted() ? 2 : 0) | rec.state() << 2
                 | (j == null ? 0 : j.sounding ? 32 : 16) | (music.playing() ? 64 : 0)
-                | (cabinKey.length() > 0 ? 128 : 0) | (rec.previewing() ? 256 : 0) | (Scenes.get(app).speaking().length() > 0 ? 512 : 0) | (AutoPlay.get(app).title().length() > 0 ? 1024 : 0) | (howl.on() ? 2048 : 0) | (howl.outside() ? 4096 : 0);
+                | (cabinKey.length() > 0 ? 128 : 0) | (rec.previewing() ? 256 : 0) | (Scenes.get(app).speaking().length() > 0 ? 512 : 0) | (AutoPlay.get(app).title().length() > 0 ? 1024 : 0) | (howl.on() ? 2048 : 0) | (howl.outside() ? 4096 : 0) | (Morph.busy() ? 8192 : 0);
         return sig + "." + (j == null ? 0 : System.identityHashCode(j)) + "." + PhoneLink.get(app).sig() + "." + Takes.get(app).seq() + "." + Sing.get(app).sig();
     }
 
@@ -702,7 +716,7 @@ public class TalkHost {
     /** 定时来拉的不记，别的都记一笔，排查时好对时间。内容只记下面这几样：打的字、密码、文件路径都不写进去 */
     private static final java.util.List<String> POLL = java.util.Arrays.asList("/api/state", "/api/setup", "/api/scene", "/api/music", "/api/say", "/api/files", "/api/log", "/api/takes", "/api/bg", "/api/at", "/api/music/lyrics", "/api/stage"),
             /* 打的字、密钥、位置都在里面，只记是哪一种操作；光是来看看的不记 */
-            SHY = java.util.Arrays.asList("/api/mind", "/api/book", "/api/cars", "/api/auto"),
+            SHY = java.util.Arrays.asList("/api/mind", "/api/book", "/api/cars", "/api/auto", "/api/morph"),
             TELL = java.util.Arrays.asList("/api/settings", "/api/volume", "/api/play", "/api/stop", "/api/shout_mode", "/api/fx", "/api/hd", "/api/talk/start", "/api/talk/stop",
                     "/api/scene/set", "/api/scene/test", "/api/scene/learn", "/api/scene/trial", "/api/music/level", "/api/music/cut", "/api/music/way", "/api/music/key", "/api/sing", "/api/rev", "/api/update", "/api/wake", "/api/quit", "/api/report", "/api/voice");
 
@@ -746,6 +760,9 @@ public class TalkHost {
                 sp.edit().putInt("voice_mode", WavUtil.voiceMode).apply();
                 return sync(ok());
 
+            /* ---- 变声。存账号要连一次看看对不对，试听要等它换好 ---- */
+            case "/api/morph": return b.optString("op").matches("save|hear") ? async(new Task() { @Override public JSONObject run() throws Exception { return Morph.get(app).call(b); } }, id) : sync(Morph.get(app).call(b));
+
             /* ---- 录音试听 ---- */
             case "/api/rec/start":
                 stopCabin();
@@ -780,6 +797,7 @@ public class TalkHost {
             case "/api/play": return sync(play(b.optString("ref"), b.optBoolean("loop")));
             case "/api/stop":
                 if (b.optBoolean("sound")) stopSound(); else stopAll();
+                if (b.optBoolean("inside")) AutoPlay.get(app).stop();          // 手机上的停止：车里的电台也停
                 return sync(ok());
             case "/api/volume": return sync(setVolume(b));
             case "/api/listen": {
@@ -1268,7 +1286,7 @@ public class TalkHost {
     /** 换上新版要重启一下：等到没在说话、没在放、没在传，也没人正在点 */
     private final Again.Host swap = new Again.Host() {
         @Override public boolean busy() {
-            return BallTalk.isLive() || rec.state() != RecShout.IDLE || ExtPlayer.get().current() != null || music.playing() || howl.on() || cabinKey.length() > 0
+            return BallTalk.isLive() || rec.state() != RecShout.IDLE || ExtPlayer.get().current() != null || music.playing() || howl.on() || cabinKey.length() > 0 || Morph.busy()
                     || Scenes.get(app).speaking().length() > 0 || AutoPlay.get(app).title().length() > 0 || moving.get() > 0 || mind.busy() || Sing.get(app).count() > 0 || SystemClock.elapsedRealtime() - acted < 4000;
         }
         @Override public Activity ui() { return BoardActivity.isForeground() ? ui : null; }
@@ -1359,6 +1377,7 @@ public class TalkHost {
         for (String k : sp.getAll().keySet()) if (!keep.contains(k)) e.remove(k);
         e.commit();
         loadSettings();
+        Morph.get(app).reset();
         BallPic.clear(app);
         back.clear(true);
         music.setLevel(WavUtil.VOLUME_DEFAULT);
@@ -1399,8 +1418,26 @@ public class TalkHost {
     /** 歌在车外放，不然在车里放，只响一边。长时间放可能损坏车外喇叭，所以默认在车里，用户看过提醒、确认了才换 */
     boolean musicOn() { return sp.getBoolean("music_on", false); }
 
+    /** 原车喇叭的上限能选哪几档，秒：连续响、10 分钟内累计响（0 = 不限）。头一档是默认的，换成别的要用户看过风险、确认了才行 */
+    private static final List<Integer> MOSTS = java.util.Arrays.asList(30, 60, 120, 300, 1800), SUMS = java.util.Arrays.asList(180, 300, 480, 0);
+    private static boolean raised(JSONObject b, String key, List<Integer> l) { return b.has(key) && b.optInt(key, -1) != l.get(0); }
+
+    /** 照设置里的上限来 */
+    private void limits() {
+        int most = sp.getInt("out_most", MOSTS.get(0)), sum = sp.getInt("out_sum", SUMS.get(0));
+        Fuse.CAR.limit((MOSTS.contains(most) ? most : MOSTS.get(0)) * 1000L, (SUMS.contains(sum) ? sum : SUMS.get(0)) * 1000L);
+    }
+
+    /** 原车喇叭的上限，秒。loop 是现在用的那个喇叭最多连着响多久；usb = 用的是 USB 声卡，不归这两项管 */
+    private static JSONObject guard() throws Exception {
+        return new JSONObject().put("most", Fuse.CAR.most() / 1000).put("sum", Fuse.CAR.sum() / 1000).put("mosts", new JSONArray(MOSTS)).put("sums", new JSONArray(SUMS))
+                .put("loop", UsbSpeaker.fuse().loop() / 1000).put("usb", UsbSpeaker.isUsbReady());
+    }
+
     private JSONObject settings(JSONObject b) throws Exception {
         if (b.optBoolean("music_on") && !b.optBoolean("sure")) return errObj("放歌和唱歌可能损坏车外喇叭，需要确认后打开");
+        if ((raised(b, "out_most", MOSTS) || raised(b, "out_sum", SUMS)) && !b.optBoolean("sure")) return errObj("调高上限可能损坏车外喇叭，需要确认后修改");
+        if (b.has("out_most") && !MOSTS.contains(b.optInt("out_most", -1)) || b.has("out_sum") && !SUMS.contains(b.optInt("out_sum", -1))) return errObj("没有这一档");
         if (b.has("loud")) return errObj("响度已经合并到音量里，直接调音量就行");          // 1.9.1 和更早的手机端还有这一项
         if (b.has("debug")) Scenes.get(app).debug(b.optBoolean("debug"));
         if (b.has("cabin_fix")) {
@@ -1424,6 +1461,7 @@ public class TalkHost {
             stopAll();
         }
         if (b.has("music_on")) e.putBoolean("music_on", b.optBoolean("music_on"));
+        for (String k : new String[]{"out_most", "out_sum"}) if (b.has(k)) e.putInt(k, b.optInt(k));
         if (b.has("vrkey")) {
             boolean on = b.optBoolean("vrkey");
             e.putBoolean(VrKeyReceiver.PREF_KEY, on);
@@ -1432,6 +1470,7 @@ public class TalkHost {
             else { BallTalk.endCurrent(); HardKeyBinderMonitor.stop(); }
         }
         e.commit();
+        if (b.has("out_most") || b.has("out_sum")) limits();
         if (b.has("music_on")) { music.moved(); if (musicOn()) music.warm(); }
         if (b.has("phone")) PhoneLink.get(app).sync();
         if (b.has("ball") || b.has("phone") || b.has("vrkey")) applyBall();
@@ -1501,7 +1540,7 @@ public class TalkHost {
                 .put("ms", on && t != null ? t.elapsedMs() : 0));
         o.put("shout_mode", shoutMode());
         o.put("rec", rec.json());
-        o.put("fx", WavUtil.voiceMode);
+        o.put("fx", WavUtil.voiceMode).put("morph", Morph.get(app).brief());
 
         ExtPlayer.Job j = ExtPlayer.get().current();
         o.put("now", j == null ? JSONObject.NULL : new JSONObject()
@@ -1517,6 +1556,7 @@ public class TalkHost {
         o.put("news", u.optBoolean("skip") || u.optBoolean("fell") ? "" : u.optString("ver")).put("ask", u.optBoolean("ask")).put("move", u.optBoolean("move") && !driving());
         o.put("debug", Scenes.get(app).debugging());
         o.put("song", music.playing()).put("music", musicOn()).put("sing", true).put("ktv", true).put("mics", Sing.get(app).count()).put("ai", mind.on());
+        o.put("guard", guard());
         o.put("rev", new JSONObject().put("on", howl.on()).put("out", howl.outside()).put("follow", howl.follow()).put("name", howl.title()));
         o.put("vol", new JSONObject().put("talk", WavUtil.volumeLevel).put("sfx", WavUtil.sfxVolumeLevel).put("scene", Scenes.get(app).level()));
 
@@ -1708,6 +1748,7 @@ public class TalkHost {
         Outside.wakeMs = clamp(sp.getInt("wake_ms", f.wake), 0, Outside.WAKE_MAX);
         Outside.hiss = sp.getBoolean("wake_hiss", f.hiss);
         Phrases.who = Voices.get(app).sure(sp.getString("say_who", "f"));
+        limits();
     }
 
     // ---------------------------------------------------------------- 音频工具

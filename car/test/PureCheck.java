@@ -74,70 +74,197 @@ public class PureCheck {
 
     static void fuse() {
         System.out.println("---- 车外喇叭连着响了多久 ----");
-        Fuse.reset();
-        long t = 1000000;
-        Fuse.ring(10000, t);
-        check(Fuse.heat(t + 4000) == 4000 && Fuse.heat(t + 10000) == 10000, "响着的时候一秒记一秒");
-        check(Fuse.heat(t + 20000) == 5000 && Fuse.heat(t + 40000) == 0, "安静两秒抵掉一秒，抵完就是零");
-        t += 100000;
-        Fuse.ring(10000, t);
-        Fuse.ring(3000, t + 1000);
-        check(Fuse.heat(t + 10000) == 10000, "两段叠着响，不重复记");
-        t += 100000;
-        Fuse.ring(60000, t);
-        Fuse.quiet(t + 5000);
-        check(Fuse.heat(t + 5000) == 5000 && Fuse.heat(t + 15000) == 0, "中途停下的，没响的那段不算");
-        check(Fuse.heat(t) == 0, "拿到一个早一点的时间也不会倒着算");
+        for (Fuse f : new Fuse[]{Fuse.CAR, Fuse.USB}) {
+            String who = f == Fuse.CAR ? "原车喇叭：" : "USB 声卡：";
+            f.reset();
+            long t = 1000000;
+            f.ring(10000, t);
+            check(f.heat(t + 4000) == 4000 && f.heat(t + 10000) == 10000, who + "响着的时候一秒记一秒");
+            check(f.heat(t + 20000) == 5000 && f.heat(t + 40000) == 0, who + "安静两秒抵掉一秒，抵完就是零");
+            t += 200000;
+            f.ring(10000, t);
+            f.ring(3000, t + 1000);
+            check(f.heat(t + 10000) == 10000 && f.total(t + 10000) == 20000, who + "两段叠着响，不重复记");
+            t += 200000;
+            f.ring(25000, t);
+            f.quiet(t + 5000);
+            check(f.heat(t + 5000) == 5000 && f.heat(t + 15000) == 0, who + "中途停下的，没响的那段不算");
+            check(f.heat(t) == 0, who + "拿到一个早一点的时间也不会倒着算");
+            t += 200000;
+            f.ring(10000, t + 1000, t);
+            check(f.heat(t + 1000) == 0 && f.heat(t + 6000) == 5000, who + "前面垫的低音不算在响");
+            t += 200000;
+            f.ring(28000, t);
+            check(f.heat(t + 28000 + 30000) == 13000 && f.heat(t + 28000 + Fuse.COOL_MS) == 0, who + "歇满 2 分钟，连续的从头记");
+            f.reset();
+        }
+        limits();
+        twoLimits();
 
-        t += 100000;
-        Fuse.ring(60000, t);
+        Fuse u = Fuse.USB;
+        long t = 1000000;
+        u.ring(60000, t);
         t += 60000;
-        check(Fuse.rest(20000, t) == 0 && Fuse.rest(300000, t) == 60000, "响了一分钟：短的还能放，长的要先歇一分钟");
-        check(Fuse.restOpen(t) == 60000 && Fuse.restOpen(t + 60000) == 0, "点开就不管的麦克风，歇一分钟才让开");
-        check(Fuse.later(1500).equals("车外喇叭连续响太久，请 2 秒后再放"), Fuse.later(1500));
+        check(u.rest(20000, t) == 0 && u.rest(300000, t) == 60000 && u.refuse(300000, t).equals("车外喇叭连续响太久，请 60 秒后再放"), "USB 声卡响了一分钟：短的还能放，长的要先歇一分钟");
+        check(u.restOpen(t) == 60000 && u.restOpen(t + 59000) == 1000 && u.restOpen(t + 60000) == 0, "点开就不管的麦克风，歇一分钟才让开");
 
         /* 照播放器的样子走一遍：放一遍、问隔多久、再放 */
-        int[] user = loop(0, 4000, 800), beep = loop(0, 300, 800), rev = loop(Fuse.REVERSE_MS, 4000, 0), longer = loop(Fuse.REVERSE_MS, 20000, 0), turn = loop(Fuse.REPEAT_MS, 4000, 0);
-        check(user[2] <= 60 && user[2] >= 50 && user[1] >= 40, String.format("点了循环没人管：%d 秒后停，响了 %d 秒", user[2], user[1]));
+        int[] user = loop(u, 0, 4000, 800), beep = loop(u, 0, 300, 800), rev = loop(u, Fuse.REVERSE_MS, 4000, 0), longer = loop(u, Fuse.REVERSE_MS, 20000, 0), belt = loop(u, Fuse.REPEAT_MS, 4000, 0);
+        check(user[2] <= 60 && user[2] >= 50 && user[1] >= 40, String.format("USB 声卡，点了循环没人管：%d 秒后停，响了 %d 秒", user[2], user[1]));
         check(beep[2] <= 60 && beep[2] >= 55, String.format("很短的一声循环，停顿也算在里面，一样是一分钟停：%d 秒", beep[2]));
-        check(rev[2] <= 90 && rev[2] >= 75 && rev[1] <= 45 && rev[3] <= 30, String.format("倒车信号卡住：%d 秒后停，一共只响 %d 秒，最多记到 %d 秒", rev[2], rev[1], rev[3]));
-        check(longer[2] <= 90 && longer[1] <= 45, String.format("倒车音挑了一首歌，信号卡住：%d 秒后停，一共响 %d 秒", longer[2], longer[1]));
-        check(turn[2] <= 20 && turn[1] <= 20, String.format("转向灯一直开着：%d 秒后停，响了 %d 秒", turn[2], turn[1]));
-        check(Fuse.gap(Fuse.REVERSE_MS, 8000, 9000, 4000, 0) == 0, "平常倒车，一遍接一遍不打折");
+        int[] mine = loop(Fuse.CAR, 0, 4000, 800), tick = loop(Fuse.CAR, 0, 300, 800);
+        check(mine[2] <= 30 && mine[2] >= 25 && tick[2] <= 30 && tick[2] >= 28, String.format("原车喇叭，点了循环没人管：%d 秒后停，很短的一声也是 %d 秒", mine[2], tick[2]));
+        for (Fuse f : new Fuse[]{Fuse.CAR, u}) {
+            rev = loop(f, Fuse.REVERSE_MS, 4000, 0);
+            longer = loop(f, Fuse.REVERSE_MS, 20000, 0);
+            belt = loop(f, Fuse.REPEAT_MS, 4000, 0);
+            check(rev[2] <= 90 && rev[2] >= 75 && rev[1] <= 45 && rev[3] <= 30, String.format("倒车信号卡住：%d 秒后停，一共只响 %d 秒，最多记到 %d 秒", rev[2], rev[1], rev[3]));
+            check(longer[2] <= 90 && longer[1] <= 45 && longer[3] <= 30, String.format("倒车音挑了一首歌，信号卡住：%d 秒后停，一共响 %d 秒", longer[2], longer[1]));
+            check(belt[2] <= 20 && belt[1] <= 20, String.format("安全带一直没系：%d 秒后停，响了 %d 秒", belt[2], belt[1]));
+            for (int ms : new int[]{350, 3500, 4000, 11170, 16000, 20000}) {
+                int[] lamp = loop(f, Fuse.BLINK_MS, ms, 0);
+                check(lamp[2] <= 180 && lamp[2] >= 115 && lamp[3] <= (f == u ? 32 : 30) && lamp[4] == 0, String.format("双闪、转向灯一直亮着，一遍 %.1f 秒：%d 秒后停，放了 %d 遍，一共响 %d 秒，最多记到 %d 秒", ms / 1000.0, lamp[2], lamp[0], lamp[1], lamp[3]));
+            }
+        }
+        check(u.gap(Fuse.REVERSE_MS, 8000, 9000, 4000, 0) == 0, "平常倒车，一遍接一遍不打折");
         for (int ms : new int[]{3500, 11170, 20000}) {
-            Fuse.reset();
+            u.reset();
             long at = 1000000, rang = 0, hottest = 0;
             for (int n = 0; n < 60; n++) {
-                Fuse.ring(ms, at);
+                u.ring(ms, at);
                 at += ms;
                 rang += ms;
-                hottest = Math.max(hottest, Fuse.heat(at));
+                hottest = Math.max(hottest, u.heat(at));
                 at += Fuse.sceneGap(rang, ms, 0);
             }
             check(hottest < Fuse.FULL_MS + ms && Fuse.sceneGap(rang, ms, 0) == 2 * ms,
-                    "双闪连放 60 遍，持续放慢后不积热，单遍 " + ms + "ms，最多记到 " + hottest + "ms");
+                    "连放 60 遍，持续放慢后不积热，单遍 " + ms + "ms，最多记到 " + hottest + "ms");
         }
         check(Fuse.sceneGap(11170, 11170, 0) == 0, "上传的 11.17 秒双闪音，第二遍不用等");
-        for (int batch : new int[]{1, 2, 4, 8}) {
-            Fuse.reset();
-            Fuse.Stream sound = new Fuse.Stream();
+        for (Fuse f : new Fuse[]{Fuse.CAR, u}) for (int batch : new int[]{1, 2, 4, 8}) {
+            f.reset();
+            Fuse.Stream sound = new Fuse.Stream(f);
             int at = 0;
-            while (at < 120000 && Fuse.heat(at) < Fuse.LOOP_MS) {
+            while (at < 120000 && f.fullOpen(at).isEmpty()) {
                 for (int i = 0; i < batch; i++) sound.ring(5, at);
                 at += 5 * batch;
             }
-            check(at == 60000, "USB 声浪一次写 " + batch + " 块，连续响一分钟就停");
+            check(at == (f == u ? 60200 : 30200), "声浪一次写 " + batch + " 块，连续响 " + at / 1000 + " 秒就停");
         }
-        Fuse.reset();
-        Fuse.Stream a = new Fuse.Stream(), b = new Fuse.Stream();
+        u.reset();
+        Fuse.Stream a = new Fuse.Stream(u), b = new Fuse.Stream(u);
         a.ring(5, 0);
         a.ring(5, 0);
         b.ring(10, 0);
-        check(Fuse.heat(10) == 10 && Fuse.heat(30) == 0, "同一路按队列算，不同路重叠只算一遍，停下后正常降温");
+        check(u.heat(10) == 10 && u.heat(30) == 0, "同一路按队列算，不同路重叠只算一遍，停下后正常降温");
         a.ring(5, 100);
-        check(Fuse.heat(105) == 5, "声卡写入中断后从当前时间起算");
+        check(u.heat(105) == 5, "声卡写入中断后从当前时间起算");
         musicLimit();
-        Fuse.reset();
+        Fuse.CAR.reset();
+        u.reset();
+    }
+
+    /** 原车喇叭的两道上限：连续 30 秒、10 分钟内累计 3 分钟；设置里能改 */
+    static void limits() {
+        final Fuse f = Fuse.CAR;
+        final String where = "。上限可在车机「设置 → 车外喇叭」调整";
+        check(f.most() == 30000 && f.sum() == 180000, "原车喇叭默认连续响 30 秒，10 分钟内累计响 3 分钟");
+        long t = 1000000;
+        f.ring(600000, t);
+        check(f.full(t + 30000).isEmpty() && f.full(t + 30200).equals("车外喇叭已连续响 30 秒，自动停止" + where), "连续响满 30 秒就停：" + f.full(t + 30200));
+        check(!f.blocked(t + 32900) && f.blocked(t + 33000), "上面的没停住，最底下一层过 3 秒再拦一次");
+        f.reset();
+        f.ring(600000, t);
+        f.quiet(t += 30200);
+        /* 时间只往前走，要按先后来问 */
+        String clip = f.refuse(4000, t), song = f.refuse(600000, t), mic = f.refuseOpen(t);
+        check(clip.equals("车外喇叭连续响太久，请 9 秒后再放") && f.refuse(4000, t + 8300).length() > 0 && f.refuse(4000, t + 8400).isEmpty(), "停了以后，4 秒长的歇 9 秒就能放：" + clip);
+        check(song.equals("车外喇叭连续响太久，请 41 秒后再放") && f.refuse(600000, t + 40000).length() > 0 && f.refuse(600000, t + 40400).isEmpty(), "比上限还长的一段，歇到放得下三分之二就让放：" + song);
+        f.reset();
+        f.ring(600000, t -= 30200);
+        f.quiet(t += 30200);
+        check(f.restOpen(t) == 30400 && mic.equals("车外喇叭连续响太久，请 31 秒后再放") && f.refuseOpen(t + 30300).length() > 0 && f.refuseOpen(t + 30400).isEmpty(), "一直开着的麦克风、声浪，歇 30 秒才能再开：" + mic);
+
+        /* 每分钟响 20 秒：连续的没超，累计到 3 分钟不让放，等最早的那段过了 10 分钟 */
+        f.reset();
+        t = 1000000;
+        long first = t;
+        int n = 0;
+        while (f.refuse(20000, t).isEmpty() && n < 50) { f.ring(20000, t); t += 60000; n++; }
+        check(n == 9 && t == first + 540000, "每分钟响 20 秒，响了 " + n + " 次就不让放了");
+        clip = f.refuse(20000, t);
+        mic = f.refuseOpen(t);
+        check(clip.equals("车外喇叭 10 分钟内最多响 3 分钟，请 80 秒后再放") && mic.equals("车外喇叭 10 分钟内最多响 3 分钟，请 4 分钟后再放"), "说清楚要等多久：" + clip + "；一直开着的，要多腾出一分钟才让开：" + mic);
+        check(f.refuse(5000, t + 64900).length() > 0 && f.refuse(5000, t + 65000).isEmpty() && f.refuse(20000, t + 65000).length() > 0, "最早的那段慢慢过了 10 分钟，先放得下短的");
+        check(f.refuse(20000, t + 79900).length() > 0 && f.refuse(20000, t + 80000).isEmpty(), "再等一会儿，长的也放得下");
+        f.ring(60000, t += 80000);
+        check(f.full(t + 20100).isEmpty() && f.full(t + 20200).equals("车外喇叭 10 分钟内已响 3 分钟，自动停止" + where), "放到一半累计满了也停：" + f.full(t + 20200));
+        f.reset();
+
+        /* 改上限，正在响的马上照新的来 */
+        t = 1000000;
+        f.ring(600000, t);
+        f.limit(120000, 0);
+        check(f.full(t + 119000).isEmpty() && f.full(t + 120200).contains("已连续响 2 分钟"), "连续的改成 2 分钟、累计不限：" + f.full(t + 120200));
+        f.reset();
+        for (int i = 0; i < 100; i++) f.ring(20000, t + i * 60000);
+        check(f.refuse(20000, t + 100 * 60000).isEmpty() && f.total(t + 100 * 60000) == 200000, "累计不限：一直隔一会儿响一下，不拦");
+        f.limit(300000, 180000);
+        f.reset();
+        f.ring(600000, t);
+        check(f.full(t + 180200).contains("10 分钟内已响 3 分钟"), "连续的比累计的大，累计先到：" + f.full(t + 180200));
+        f.limit(Fuse.MOST_MS, Fuse.SUM_MS);
+        check(f.full(t + 180200).contains("已连续响 30 秒"), "改回默认，正在响的马上停");
+        f.reset();
+
+        check(f.looped().equals("已循环 30 秒，自动停止" + where), f.looped());
+        check(Fuse.USB.hint().isEmpty() && Fuse.USB.looped().equals("已循环 1 分钟，自动停止"), "USB 声卡的上限不能改，不提设置：" + Fuse.USB.looped());
+        Fuse.USB.reset();
+        Fuse.USB.ring(600000, t);
+        String usb = Fuse.USB.full(t + 90200);
+        check(usb.equals("车外喇叭连续响太久，自动停止") && Fuse.told(usb) && !Fuse.told("录满 1 分钟，已自动停止") && !Fuse.told("车外喇叭被占用，请稍后再试"), usb);
+        Fuse.USB.reset();
+        check(Fuse.span(30000).equals("30 秒") && Fuse.span(90000).equals("90 秒") && Fuse.span(180000).equals("3 分钟") && Fuse.span(1250).equals("2 秒"), "时长写法");
+    }
+
+    /** 各种声音乱放一小时：不管怎么放，连着不超过 30 秒，任意 10 分钟里不超过 3 分钟 */
+    static void twoLimits() {
+        final Fuse f = Fuse.CAR;
+        final int[] clips = {500, 1000, 3000, 8000, 15000, 25000, 45000, 120000};
+        long worstRun = 0, worstSum = 0, least = Long.MAX_VALUE, hottest = 0;
+        int refused = 0;
+        for (int seed = 1; seed <= 20; seed++) {
+            f.reset();
+            Random r = new Random(seed);
+            List<long[]> rang = new ArrayList<>();
+            long t = 1000000, end = t + 3600000, all = 0;
+            while (t < end) {
+                boolean open = r.nextInt(4) == 0;
+                int ms = open ? 600000 : clips[r.nextInt(clips.length)];
+                if ((open ? f.refuseOpen(t) : f.refuse(ms, t)).length() > 0) { refused++; t += 500 + r.nextInt(3000); continue; }
+                long from = t;
+                f.ring(ms, t);
+                int mine = open ? 2000 + r.nextInt(60000) : ms;          // 开着就不管的，人过一阵才关
+                while (t < from + mine && f.full(t).isEmpty()) t += 20;
+                f.quiet(t);
+                hottest = Math.max(hottest, f.heat(t));
+                long[] x = rang.isEmpty() ? null : rang.get(rang.size() - 1);
+                if (x != null && x[1] == from) x[1] = t; else rang.add(new long[]{from, t});
+                all += t - from;
+                t += r.nextInt(3) == 0 ? 0 : r.nextInt(r.nextInt(5) == 0 ? 150000 : 8000);
+            }
+            for (long[] x : rang) worstRun = Math.max(worstRun, x[1] - x[0]);
+            for (long[] x : rang) {          // 最满的 10 分钟，一定从某一段的结尾往回数
+                long s = 0;
+                for (long[] y : rang) s += Math.max(0, Math.min(y[1], x[1]) - Math.max(y[0], x[1] - Fuse.WITHIN_MS));
+                worstSum = Math.max(worstSum, s);
+            }
+            least = Math.min(least, all);
+        }
+        check(worstRun <= 30300 && hottest <= 30300, "乱放 20 个小时，连着响最久 " + worstRun + "ms");
+        check(worstSum <= 180300 && refused > 100, "任意 10 分钟里最多响 " + worstSum + "ms");
+        check(least > 600000, "歇够了照样能放：一小时里至少响了 " + least / 1000 + " 秒");
+        f.reset();
     }
 
     static void musicLimit() {
@@ -162,17 +289,21 @@ public class PureCheck {
         check(clock.rest(t - 50) == 0 && clock.rest(t + 50) == 119900, "切歌加载期间到点，出声前要再检查，冷却从停下算");
     }
 
-    /** @return {放了几遍, 一共响了几秒, 几秒后停, 最多记到几秒} */
-    private static int[] loop(int most, int dur, int gap) {
-        Fuse.reset();
+    /** @return {放了几遍, 一共响了几秒, 几秒后停, 最多记到几秒, 放到一半被掐了几遍} */
+    private static int[] loop(Fuse f, int most, int dur, int gap) {
+        f.reset();
         long t = 5000000, first = t, rang = 0, top = 0;
+        int cut = 0;
         for (int n = 1; ; n++) {
-            Fuse.ring(dur, t);
+            long wait = f.rest(dur, t);          // 等的条件还在的，歇够了再放，见 ExtPlayer.room
+            if (wait > 0 && most > 0) t += wait;
+            f.ring(dur, t);
+            if (!f.full(t + dur).isEmpty()) cut++;
             t += dur;
             rang += dur;
-            top = Math.max(top, Fuse.heat(t));
-            long g = Fuse.gap(most, rang, t - first, dur, gap);
-            if (g < 0) return new int[]{n, (int) (rang / 1000), (int) ((t - first) / 1000), (int) (top / 1000)};
+            top = Math.max(top, f.heat(t));
+            long g = f.gap(most, rang, t - first, dur, gap);
+            if (g < 0) { f.reset(); return new int[]{n, (int) (rang / 1000), (int) ((t - first) / 1000), (int) (top / 1000), cut}; }
             t += g;
         }
     }
@@ -185,16 +316,19 @@ public class PureCheck {
         long talk, beat, song;
         /** 说一阵停一阵：停多久。0 = 不停 */
         int breath;
+        /** 从哪个喇叭响 */
+        Fuse fuse = Fuse.CAR;
         Mike(int kind, boolean live, boolean key, boolean sure) { this.live = live; o = new AutoOff(kind, !live, key, sure, 777000); }
         long[] run(long most) {
-            long heat = 0;
+            fuse.reset();
             for (long ms = 0; ms <= most; ms += 40) {
                 long now = 777000 + ms;
                 boolean on = ms < talk && (breath == 0 || ms % 5000 < 5000 - breath), sing = ms < song;
                 if (ms >= 500 && ms < beat) o.beat(now);
-                if (live && !sing) heat = on ? heat + 40 : Math.max(0, heat - 20);
+                if (live && !sing && on) fuse.ring(40, now);
+                String full = ms % 200 == 0 || ms % 960 == 0 ? fuse.fullOpen(now) : "";
                 if (on && ms % 960 == 0) o.loud(now);
-                int w = ms % 960 == 0 ? o.look(now, true, sing, heat) : ms % 200 == 0 ? o.look(now, false, sing, heat) : 0;
+                int w = ms % 960 == 0 ? o.look(now, true, sing, full) : ms % 200 == 0 ? o.look(now, false, sing, full) : 0;
                 if (w != 0) return new long[]{w, ms};
             }
             return new long[]{0, most};
@@ -216,17 +350,24 @@ public class PureCheck {
             String w = live ? "边说边播" : "松手才播";
             m = new Mike(AutoOff.HOLD, live, false, false);
             m.talk = FOREVER;
-            ends(m, FOREVER, AutoOff.LONG, 60000, 60200, "屏幕上按住的，松手丢了，" + w);
+            ends(m, FOREVER, live ? AutoOff.HOT : AutoOff.LONG, live ? 30000 : 60000, live ? 30600 : 60200, "屏幕上按住的，松手丢了，" + w);
             m = new Mike(AutoOff.LATCH, live, false, false);
             m.talk = 8000;
             ends(m, FOREVER, AutoOff.IDLE, 32000, 34500, "点开以后忘了，" + w);
             m = new Mike(AutoOff.LATCH, live, false, false);
             m.talk = FOREVER;
-            ends(m, FOREVER, live ? AutoOff.HOT : AutoOff.LONG, 60000, 61000, "点开以后车里一直有声音（广播、聊天），" + w);
+            ends(m, FOREVER, live ? AutoOff.HOT : AutoOff.LONG, live ? 30000 : 60000, live ? 31000 : 61000, "点开以后车里一直有声音（广播、聊天），" + w);
         }
         m = new Mike(AutoOff.LATCH, true, false, false);
-        m.talk = FOREVER; m.breath = 3500;
+        m.talk = FOREVER; m.fuse = Fuse.USB;
+        ends(m, FOREVER, AutoOff.HOT, 60000, 61000, "接了 USB 声卡，点开以后车里一直有声音，一分钟关");
+        m = new Mike(AutoOff.LATCH, true, false, false);
+        m.talk = FOREVER; m.breath = 4000;
         ends(m, FOREVER, AutoOff.LONG, 600000, 600200, "点开着说说停停，喇叭歇得过来，最多 10 分钟");
+        m = new Mike(AutoOff.LATCH, true, false, false);
+        m.talk = FOREVER; m.breath = 3400;
+        ends(m, FOREVER, AutoOff.HOT, 540000, 580000, "点开着说说停停，加起来响满 3 分钟就关");
+        check(m.o.say(AutoOff.HOT, false).equals("车外喇叭 10 分钟内已响 3 分钟，麦克风已关闭。上限可在车机「设置 → 车外喇叭」调整"), m.o.say(AutoOff.HOT, false));
 
         /* 方向盘键：按着时每 80 毫秒报一次 */
         m = new Mike(AutoOff.HOLD, false, true, true);
@@ -256,17 +397,22 @@ public class PureCheck {
         ends(m, FOREVER, AutoOff.LONG, 1800000, 1800200, "一直跟着唱，最多半小时");
         m = new Mike(AutoOff.SING, true, false, false);
         m.talk = FOREVER;
-        ends(m, FOREVER, AutoOff.HOT, 60000, 61000, "没在放歌就点了唱歌，和开着麦说一样，响满就关");
+        ends(m, FOREVER, AutoOff.HOT, 30000, 31000, "没在放歌就点了唱歌，和开着麦说一样，响满就关");
+        Fuse.CAR.reset();
+        Fuse.USB.reset();
 
         AutoOff o = new AutoOff(AutoOff.HOLD, true, false, false, 0);
         o.kind = AutoOff.LATCH;
-        check(o.look(26000, true, false, 0) == AutoOff.IDLE, "按住很快松开，变成一直开着，也会因为没人说话关掉");
+        check(o.look(26000, true, false, "") == AutoOff.IDLE, "按住很快松开，变成一直开着，也会因为没人说话关掉");
         check(AutoOff.plays(AutoOff.NO) && AutoOff.plays(AutoOff.PAUSE) && AutoOff.plays(AutoOff.LOST)
                 && !AutoOff.plays(AutoOff.IDLE) && !AutoOff.plays(AutoOff.LONG) && !AutoOff.plays(AutoOff.HOT), "没松手、自己停下来的，录到的不会自己播出去");
         check(o.say(AutoOff.LONG, true).equals("录满 1 分钟，已自动停止。录音未播放，已存到「最近说过的」") && o.say(AutoOff.IDLE, false).equals("长时间没人说话，麦克风已关闭")
                 && o.say(AutoOff.PAUSE, true).isEmpty(), "关掉时说清楚为什么、刚才说的在哪");
         AutoOff l = new AutoOff(AutoOff.LATCH, false, false, false, 0);
-        check(l.say(AutoOff.LONG, false).equals("麦克风已打开 10 分钟，自动关闭") && l.say(AutoOff.HOT, false).startsWith(Fuse.HOT), l.say(AutoOff.HOT, false));
+        Fuse.CAR.ring(600000, 1000000);
+        check(l.look(1000, false, true, Fuse.CAR.full(1040000)) == AutoOff.NO && l.look(1000, false, false, Fuse.CAR.full(1040000)) == AutoOff.HOT, "叠在歌上唱的，跟着歌走");
+        check(l.say(AutoOff.LONG, false).equals("麦克风已打开 10 分钟，自动关闭") && l.say(AutoOff.HOT, false).equals("车外喇叭已连续响 30 秒，麦克风已关闭。上限可在车机「设置 → 车外喇叭」调整") && Fuse.told(l.say(AutoOff.HOT, false)), l.say(AutoOff.HOT, false));
+        Fuse.CAR.reset();
         for (int i = 1; i < AutoOff.NAMES.length; i++) check(AutoOff.NAMES[i].length() > 0, "运行记录里写得出原因：" + AutoOff.NAMES[i]);
     }
 
@@ -300,6 +446,12 @@ public class PureCheck {
             if (r.isEmpty()) { o.loud(12000, t); sum += 12000; } else if (r.length() > 1) said += r;
         }
         check(sum <= 6 * 190000 && said.contains("10 分钟内共响了 3 分钟"), "几个场景轮着响，加起来 10 分钟最多 3 分钟：一小时响了 " + sum / 1000 + " 秒（不拦是 2880 秒）");
+        o = new Often();
+        o.most = 300000;
+        for (int i = 0; i < 20; i++) o.loud(20000, i * 20000);
+        String five = o.ring("lock", 400000);
+        o.most = 0;
+        check(five.equals("所有场景音 10 分钟内共响了 5 分钟") && o.ring("lock", 400000).isEmpty(), "累计上限在设置里改了，这里跟着变；不限就不拦：" + five);
     }
 
     /** 这时候再问一次：持续响的还要不要继续。手里的样子是半秒前的 */
@@ -1287,14 +1439,19 @@ public class PureCheck {
         check(play(l, c).isEmpty(), "重连后的未知门状态不补响");
 
         l = new SceneLogic();
-        a = snap(0, "D", 20, 4, true); b = snap(5, "D", 20, 4, true); c = snap(9, "D", 20, 4, true); d = snap(12, "D", 60, 4, true);
-        a.turn = 0; b.turn = 2; c.turn = 1; d.turn = 1;
+        SceneLogic.Snap e = snap(13, "D", 110, 4, true), f = snap(14, "D", 110, 4, true);
+        a = snap(0, "D", 20, 4, true); b = snap(5, "D", 20, 4, true); c = snap(9, "D", 20, 4, true); d = snap(12, "D", 110, 4, true);
+        a.turn = 0; b.turn = 2; c.turn = 1; d.turn = 1; e.turn = 0; f.turn = 2;
         r = play(l, a, b);
         boolean left = holds(l, "left") && !holds(l, "right");
         r += " " + play(l, c);
         boolean right = holds(l, "right") && !holds(l, "left");
         l.step(d);
-        check(r.equals("left@5 right@9") && left && right && !holds(l, "right"), "左转、右转分开响，开快了就停：" + r);
+        boolean fast = holds(l, "right");
+        l.step(e);
+        boolean dark = !holds(l, "right");
+        r += " " + play(l, f);
+        check(r.equals("left@5 right@9 left@14") && left && right && fast && dark && holds(l, "left"), "左转、右转分开响，开多快都响，关灯就停：" + r);
         a = snap(0, "P", 0, 4, true); a.fresh = true;
         b = snap(200, "N", 0, 4, true); b.hazard = false; c = snap(201, "N", 0, 4, true); c.hazard = true;
         r = play(new SceneLogic(), a, b, c);
@@ -1323,8 +1480,58 @@ public class PureCheck {
         SceneLogic.Hits h0 = l.step(a), h1 = l.step(snap(5, "P", 0, -1, true)), h2 = l.step(snap(8, "P", 0, 1, true)), h3 = l.step(snap(12, "P", 0, 4, true));
         check(Boolean.TRUE.equals(h0.power) && h1.power == null && Boolean.FALSE.equals(h2.power) && Boolean.TRUE.equals(h3.power)
                 && h2.contains("off") && !h3.contains("start"), "一分钟内又通电：自动播放每次都知道，启动提示音不重复响");
+        lamps();
         belt();
         low();
+    }
+
+    /** sec 秒时的样子：双闪、转向灯、电源、设没设防 */
+    private static SceneLogic.Snap lamp(double sec, boolean hazard, int turn, int ign, Boolean guard) {
+        SceneLogic.Snap s = snap(0, "P", 0, ign, true);
+        s.now = (long) (sec * 1000); s.hazard = hazard; s.turn = turn; s.guard = guard;
+        return s;
+    }
+
+    /** 2026-12 有车主反馈：充满电去拔枪，走到车边已经在响，按停止也停不掉 */
+    static void lamps() {
+        SceneLogic l = new SceneLogic();
+        l.powerSure = true;
+        String r = play(l, lamp(0, false, 0, 1, false), lamp(5, true, 0, 1, false));
+        boolean off = holds(l, "hazard");
+        r += play(new SceneLogic(), lamp(0, false, 0, -1, true), lamp(5, true, 0, -1, true));
+        check(r.isEmpty() && !off, "断了电、设了防，灯闪的是锁车、充电，双闪的声音不响：" + r);
+        r = play(l, lamp(8, true, 0, 4, false), lamp(9, true, 0, 4, false));
+        check(only("hazard", r).isEmpty() && play(l, lamp(20, false, 0, 4, false), lamp(21, true, 0, 4, false)).equals("hazard@21"), "闪着闪着通了电，不补响；重新打开才响：" + r);
+        boolean on = holds(l, "hazard");
+        l.step(lamp(30, true, 0, 1, false));
+        check(on && !holds(l, "hazard"), "双闪响着，一断电就停");
+
+        l = new SceneLogic();
+        play(l, lamp(0, false, 0, 4, false), lamp(1, true, 0, 4, false));
+        on = holds(l, "hazard");
+        l.mute("hazard", 1600);
+        boolean cut = !holds(l, "hazard");
+        StringBuilder b = new StringBuilder();
+        /* 灯一直亮、断断续续、灭了 9 秒又亮：都不算重新打开 */
+        for (double t = 2; t < 60; t += 0.5) b.append(play(l, lamp(t, t < 20 || t % 7 < 3 || t > 50, 0, 4, false)));
+        for (double t = 60; t < 69; t += 0.5) b.append(play(l, lamp(t, false, 0, 4, false)));
+        b.append(play(l, lamp(69, true, 0, 4, false)));
+        check(on && cut && b.length() == 0 && !holds(l, "hazard"), "双闪按了停止：灯还亮着不再响，灭一小会儿又亮也不响 " + b);
+        for (double t = 70; t < 81; t += 0.5) b.append(play(l, lamp(t, false, 0, 4, false)));
+        b.append(play(l, lamp(81, true, 0, 4, false)));
+        check(b.toString().equals("hazard@81") && holds(l, "hazard"), "灭满 10 秒，再打开又响：" + b);
+
+        l = new SceneLogic();
+        play(l, lamp(0, false, 0, 4, false), lamp(1, false, 2, 4, false));
+        l.mute("", 1500);          // 刚要响、还没轮到，就按了停止
+        r = play(l, lamp(2, false, 2, 4, false), lamp(3, false, 0, 4, false), lamp(4, false, 1, 4, false), lamp(6, false, 0, 4, false), lamp(7, false, 2, 4, false));
+        check(r.equals("right@4") && !holds(l, "left"), "停的是左转灯，右转照样响：" + r);
+        l = new SceneLogic();
+        play(l, lamp(0, false, 0, 4, false), lamp(1, false, 0, 4, false));
+        l.mute("reverse", 1500);
+        check(play(l, lamp(2, true, 0, 4, false)).equals("hazard@2"), "停的是倒车音，灯没亮着，之后打开双闪照样响");
+        l.mute("hazard", 2500);
+        check(play(l, lamp(4000, false, 0, 4, false), lamp(4001, true, 0, 4, false)).equals("hazard@4001"), "中间隔了很久没人看（车机睡了一觉），不会一直哑着");
     }
 
     /** 每秒看一次，从 from 看到 to */
@@ -2388,13 +2595,23 @@ public class PureCheck {
         /* 7:23:59 开机时报没插；8:43:00 熄火，8:43:37 插枪，8:43:41 锁车，一直充着；中间信号断过又来 */
         Ride r = new Ride(true).old(60, WARN, gun(0)).old(60, WARN, theft(0)).old(60, AVAS, DOOR_LOCK + 3).old(60, AVAS, POWER + 2);
         r.at(10, AVAS, POWER + 0).at(47.594, WARN, gun(1)).at(51.5, WARN, theft(2)).at(51.7, AVAS, DOOR_LOCK + 1).to(300);
-        check(r.got("charge").equals("charge@47") && r.got("lock").equals("lock@51"), "熄火以后插枪：马上响一次，接着锁车也响：" + r.out);
+        check(r.got("charge").equals("charge@49") && r.got("lock").equals("lock@51"), "熄火以后插枪：插稳 2 秒响一次，接着锁车也响：" + r.out);
         r.at(310, WARN, gun(0).replace("timeoutflag:0", "timeoutflag:1")).at(311, WARN, gun(0).replace("sts_flag:0", "sts_flag:1")).at(320, WARN, gun(1)).at(330, WARN, gun(7)).at(340, WARN, gun(1)).to(400);
-        check(r.got("charge").equals("charge@47") && r.c.charge, "充着电，信号断了又来、数字没见过：不重复响：" + r.out);
-        r.at(3000, WARN, gun(0)).at(3020, WARN, gun(1)).at(3022, WARN, gun(0)).at(3023, WARN, gun(1)).at(3040, WARN, gun(0)).to(3060);
-        check(r.got("charge").equals("charge@47 charge@3020"), "拔下不响，再插又响，插的时候抖了一下只响一次：" + r.out);
+        check(r.got("charge").equals("charge@49") && r.c.charge, "充着电，信号断了又来、数字没见过：不重复响：" + r.out);
+        r.at(3000, WARN, gun(0)).at(3020, WARN, gun(1)).at(3021, WARN, gun(0)).at(3021.4, WARN, gun(1)).at(3040, WARN, gun(0)).to(3060);
+        check(r.got("charge").equals("charge@49 charge@3023"), "拔下不响，再插又响，插的时候抖了一下只响一次：" + r.out);
+        /* 2026-12-29 实车日志：02:38:00.993 报 0，01.204 报 1，01.413 又报 0 */
+        r.at(3100, WARN, gun(1)).to(3200);
+        r.at(3600.993, WARN, gun(0)).at(3601.204, WARN, gun(1)).at(3601.413, WARN, gun(0)).to(3700);
+        check(r.got("charge").equals("charge@49 charge@3023 charge@3102"), "拔枪那一下抖出 0.2 秒的「已插」，不响：" + r.out);
+        /* 车机睡着的时候插上的、断过信号的：醒来报的是现在的样子 */
+        r.to(5000).l.woke(r.t);
+        r.at(5001.5, WARN, gun(1)).to(5030);
+        check(r.got("charge").endsWith("charge@3102"), "车机刚睡醒，重新报一遍「已插」，不响：" + r.out);
+        r.at(5040, WARN, gun(0)).at(5045, WARN, gun(1)).to(5060);
+        check(r.got("charge").endsWith("charge@3102 charge@5047"), "醒来以后真的插枪，照样响：" + r.out);
         r = new Ride(true).at(1, AVAS, POWER + 2).at(18, WARN, gun(1)).at(34, WARN, gun(0)).at(54, WARN, gun(1)).to(60);
-        check(r.got("charge").equals("charge@18 charge@54"), "通着电插枪也响；头一回听到就是插上，也响：" + r.out);
+        check(r.got("charge").equals("charge@20 charge@56"), "通着电插枪也响；头一回听到就是插上，也响：" + r.out);
 
         /* 另一台车插着枪开的机 */
         r = new Ride(true).old(70, WARN, gun(1)).to(5).at(6, WARN, gun(1)).at(20, WARN, gun(0)).to(30);

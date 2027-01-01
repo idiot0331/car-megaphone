@@ -12,10 +12,12 @@ import com.car.talk.link.Backdrop;
 import com.car.talk.link.Book;
 import com.car.talk.link.Log;
 import com.car.talk.link.Mind;
+import com.car.talk.link.MorphSet;
 import com.car.talk.link.Tell;
 import com.car.talk.link.Update;
 import com.car.talk.link.VoiceShop;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -47,6 +49,10 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
     final Mind mind;
     /** 和车机对一对：信号记忆库、AI 设置 */
     final Twin twin;
+    /** 没连车机时填的变声账号。连上就送过去，送到了手机上不留 */
+    private final MorphSet morph;
+    /** 上次没送成是为什么 */
+    private volatile String morphWhy = "";
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile MainActivity ui;
 
@@ -88,6 +94,7 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
             @Override public String facts() { return Brief.text(app, Hub.this); }
         });
         mindAt = mind.at();
+        morph = new MorphSet(new File(c.getNoBackupFilesDir(), "morph.json"));
         twin = new Twin(c.getSharedPreferences("phone", Context.MODE_PRIVATE), link, mind, new Book(new File(c.getFilesDir(), "signals.json"), null), this);
     }
     private volatile long mindAt;
@@ -192,6 +199,44 @@ final class Hub implements CarLink.Ear, Talker.Ear, Singer.Ear, Files.Ear, Twin.
         talker.tellAlways();      // 重连上了，车机那边要重新知道
         twin.met();
         files.met();
+        morphSend();
+    }
+
+    // ---------------------------------------------------------------- 变声的账号
+
+    /** 没连着车机时用的，op 和车机的 /api/morph 一样：空 = 看看 / save / voice / off。连着时界面直接调车机的 */
+    JSONObject morph(JSONObject b) throws JSONException {
+        String op = b.optString("op"), why = "";
+        if (op.equals("save")) why = morph.save(b);
+        else if (op.equals("voice")) why = morph.has() ? morph.save(new JSONObject().put("voice", b.optString("voice"))) : "请先填写账号";
+        else if (op.equals("off")) { morph.drop(); morphWhy = ""; }
+        if (why.length() > 0) return CarLink.err(why);
+        if (op.length() > 0) {
+            changed();
+            morphSend();              // 填的时候刚好连上了
+        }
+        return morph.json().put("ok", true).put("why", morphWhy);
+    }
+    /** 放在状态里的，没有账号 */
+    JSONObject morphJson() throws JSONException { return new JSONObject().put("has", morph.has()).put("voice", morph.voice()).put("why", morphWhy); }
+
+    private void morphSend() {
+        if (!morph.has() || !link.on()) return;
+        final JSONObject all = morph.whole();
+        try {
+            JSONObject b = new JSONObject(all.toString()).put("op", "save");
+            if (morph.voice().length() == 0) b.remove("voice");          // 手机上没选，车机上选的照旧
+            link.call("morph", b, new CarLink.Reply() {
+                @Override public void on(JSONObject d) {
+                    boolean ok = d != null && d.optBoolean("ok");
+                    morphWhy = ok ? "" : d == null ? "车机没有响应" : d.optString("error");
+                    if (ok && morph.whole() == all) morph.drop();          // 送的时候又改过的，下次再送
+                    if (!ok) Log.w("Morph", "变声账号没送到车机: " + morphWhy);
+                    else if (!d.optBoolean("late")) toast("变声账号已发到车机。" + (d.optBoolean("fine") ? "" : d.optString("say")));
+                    changed();
+                }
+            });
+        } catch (JSONException ignore) { }
     }
 
     @Override public void toast(String text) { tell(text, false); }

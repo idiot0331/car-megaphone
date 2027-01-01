@@ -20,7 +20,7 @@
     fx: 0, now: null, cabin: '', vol: {talk: 7, sfx: 7}, notice: {seq: 0, text: '', warn: false}, sandbox: false, link: 'ok', theme: q.get('theme') || 'dark',
     music: {track: null, playing: false, at: 0, pos: 0, level: 6, scanning: false, cut: false, way: 0, key: 0, wait: [], voices: 1, mono: false, testing: false}, stage: {on: false, drive: false, note: ''},
     sing: {mics: [], most: 4, vol: 7, echo: 4, song: 7},
-    set: {debug: false, cabin_fix: false, ball: true, ball_sz: 'm', ball_tap: 'open', ball_dbl: '', ball_form: 'one', ball_op: 10, ball_pic: '', hd: 0, say_who: 'f', ext_play: false, autostart: true, nr: false, vb: false, vrkey: true, music_on: false},
+    set: {debug: false, cabin_fix: false, ball: true, ball_sz: 'm', ball_tap: 'open', ball_dbl: '', ball_form: 'one', ball_op: 10, ball_pic: '', hd: 0, say_who: 'f', ext_play: false, autostart: true, nr: false, vb: false, vrkey: true, music_on: false, out_most: 30, out_sum: 180},
     noticed: !q.get('notice'), guided: !q.get('guide'), said: {rev: false, song: false}, up: {on: false, keep: false}, store: q.get('store') !== '0', seq: 0, wave: []
   };
   /*
@@ -101,8 +101,8 @@
     ['low', '低电量', '电量低于设定值时响，每次行程响一次', true, 'default', '默认提示音', null, 'ask', '没有读取电量的权限'],
     ['drive', '起步', '从 P 挡挂 D 挡时响一次', false, 'default', '默认提示音', null, 'ok', '能读取挡位，当前 P 挡'],
     ['park', '停车', '挂回 P 挡时响一次', false, 'default', '默认提示音', null, 'ok', '能读取挡位，当前 P 挡'],
-    ['left', '左转', '30 km/h 以下打左转向灯时响，关灯即停', false, 'say:left', '左转', false, 'ok', '能读取转向灯'],
-    ['right', '右转', '30 km/h 以下打右转向灯时响，关灯即停', false, 'say:right', '右转', false, 'ok', '能读取转向灯'],
+    ['left', '左转', '打左转向灯时响，关灯即停', false, 'say:left', '左转', false, 'ok', '能读取转向灯'],
+    ['right', '右转', '打右转向灯时响，关灯即停', false, 'say:right', '右转', false, 'ok', '能读取转向灯'],
     ['start', '启动', '车通电时响一次', false, 'default', '默认提示音', null, 'ok', '能读取电源状态'],
     ['off', '熄火', '车断电时响一次', false, 'default', '默认提示音', null, 'ok', '能读取电源状态'],
     ['neutral', '空挡', '挂入 N 挡时响一次', false, 'default', '默认提示音', null, 'ok', '能读取挡位，当前 P 挡'],
@@ -170,6 +170,52 @@
     var s = sounds.concat(chimes.map(function (c) { return {id: c.file, name: c.name, dur: c.dur * 1000}; })).filter(function (x) { return x.id === id; })[0];
     return s && {name: s.name, text: from === 'chime' ? '提示音' : s.voice ? '我的' : '音效', dur: s.dur};
   }
+  /*
+   * 变声，规矩和 Morph.java 一样：没填账号 / 填了没选音色 / 选了音色，松手以后先换 1 秒再播。?morph=1 填好账号、选了猴哥，?morph=0 填了没选。
+   * Token 以 bad 开头的连不上，d.morphBad 写了原因的就换不成；d.turn 大于 0 就是正在换
+   */
+  function fakeMorph(car) {
+    var m = {has: false, appid: '', tail: '', voice: '', say: '', fine: false, heard: ''}, hear = 0, turning = 0;
+    function put(b) {
+      var id = 'appid' in b ? b.appid : m.appid, tail = b.token ? b.token.slice(-4) : id === m.appid ? m.tail : '';
+      if (!tail) return '请填写 Access Token';
+      if (b.token && b.token.length < 6) return 'Access Token 格式不对，请重新复制';
+      Object.assign(m, {has: true, appid: id, tail: tail, voice: 'voice' in b ? b.voice : m.voice, bad: /^bad/.test(b.token || (m.bad ? 'bad' : ''))});
+      return '';
+    }
+    function json() { var o = Object.assign({}, m); delete o.bad; if (!car) { delete o.say; delete o.fine; delete o.heard; } return o; }
+    return {m: m, put: put, json: json,
+      brief: function () { return car ? {has: m.has, voice: m.voice, busy: !!turning} : {has: m.has, voice: m.voice}; },
+      /** 松手了，换好再叫 done。没开变声返回 false */
+      turn: function (done) {
+        if (!m.has || !m.voice) return false;
+        var me = turning = now();
+        setTimeout(function () { if (me !== turning) return; turning = 0; m.heard = '前面的车，麻烦让一让，谢谢。'; if (d.morphBad) d.notice = {seq: d.notice.seq + 1, text: '变声没成功，播的是原声。' + d.morphBad, warn: false}; done(); }, 1000);
+        return true;
+      },
+      drop: function () { turning = 0; },
+      op: function (b) {
+        var why = '', me;
+        if (b.op === 'save') { why = put(b); if (!why && car) { m.fine = !m.bad; m.say = m.fine ? '已连接火山引擎' : '已保存，但连接失败：APP ID 或 Access Token 不对'; } }
+        if (b.op === 'voice') why = m.has ? put({voice: b.voice}) : '请先填写账号';
+        if (b.op === 'off') Object.assign(m, {has: false, appid: '', tail: '', voice: '', say: '', fine: false, heard: ''});
+        if (b.op === 'hear') {
+          var was = d.cabin === 'morph' || hear;
+          hear = 0;
+          if (d.cabin === 'morph') d.cabin = '';
+          if (!was || b.go) {
+            if (d.morphBad) why = d.morphBad;
+            else { me = hear = now(); m.say = '合成成功，用了 0.8 秒'; setTimeout(function () { if (hear !== me) return; hear = 0; d.cabin = 'morph'; setTimeout(function () { if (d.cabin === 'morph') d.cabin = ''; }, 1500); }, 150); }
+          }
+        }
+        return why ? {ok: false, error: why} : json();
+      }};
+  }
+  var morph = fakeMorph(true);
+  if (q.has('morph')) { morph.put({appid: '1234567890', token: 'demo-only-k7Qz'}); morph.m.voice = q.get('morph') === '0' ? '' : 'male_sunwukong'; }
+  /* 原车喇叭的上限，规矩和 TalkHost.java 一样：单位是秒，头一档是默认的，0 = 不限 */
+  var MOSTS = [30, 60, 120, 300, 1800], SUMS = [180, 300, 480, 0];
+  function guard() { var u = d.usb.on && d.usb.ready; return {most: d.set.out_most, sum: d.set.out_sum, mosts: MOSTS, sums: SUMS, loop: u ? 60 : d.set.out_most, usb: u}; }
   function pos() { var m = d.music; return m.playing ? m.pos + now() - m.at : m.pos; }
   function state() {
     var t = d.talk, r = d.rec, j = d.now;
@@ -178,7 +224,7 @@
       shout_mode: d.mode, fx: d.fx,
       rec: {state: r.state, ms: r.state === 'rec' ? now() - r.at : 0, max: 60000, dur: r.dur, take: r.take, error: r.error, preview: !!r.preview, preview_ms: r.preview ? now() - r.preview : 0, outline: r.outline},
       now: j && {kind: j.kind, id: j.id, label: j.label, sounding: now() > j.at, loop: j.loop, round: j.round, dur: j.dur, ms: Math.max(0, now() - j.at), outline: j.kind === 'take' ? envelope(120, 3) : undefined},
-      debug: d.set.debug, cabin: d.cabin, inside: d.inside || (auto.now ? auto.now.title : ''), news: up.skip || up.fell ? '' : up.ver, ask: up.ask, move: !!up.move, linkReason: d.linkReason || '', song: d.music.playing, music: d.set.music_on, sing: true, ktv: true, mics: d.sing.mics.length, rev: {on: W.state > 0, out: W.state > 0 && W.out, follow: W.mode === 3, name: motor().name}, vol: Object.assign({scene: scene.level}, d.vol), sounds: sounds, notice: d.notice, mic: q.get('mic') !== '0', store: d.store, sandbox: d.sandbox || !!d.noext, noext: !!d.noext, link: d.noext ? '' : d.link, theme: d.theme,
+      morph: morph.brief(), debug: d.set.debug, guard: guard(), cabin: d.cabin, inside: d.inside || (auto.now ? auto.now.title : ''), news: up.skip || up.fell ? '' : up.ver, ask: up.ask, move: !!up.move, linkReason: d.linkReason || '', song: d.music.playing, music: d.set.music_on, sing: true, ktv: true, mics: d.sing.mics.length, rev: {on: W.state > 0, out: W.state > 0 && W.out, follow: W.mode === 3, name: motor().name}, vol: Object.assign({scene: scene.level}, d.vol), sounds: sounds, notice: d.notice, mic: q.get('mic') !== '0', store: d.store, sandbox: d.sandbox || !!d.noext, noext: !!d.noext, link: d.noext ? '' : d.link, theme: d.theme,
       home: d.home, say: d.set.say_who + ' ' + VOX.filter(function (x) { return have[x.id]; }).length, quick: d.quick.split(',').filter(find).map(function (r) { var x = find(r); return {ref: r, name: x.name, text: x.text}; }),
       phone: {on: d.phone.on, peer: d.phone.peer, open: d.phone.open, ask: d.phone.ask}, takes: takes.length, bg: {on: back.on, seq: backSeq, frame: back.frame},
       noticed: d.noticed, guided: d.guided, said: d.said, wrong: q.get('wrong') === '1', ai: mind.m.on, dark: d.theme !== 'light'};
@@ -282,14 +328,18 @@
       book.list.forEach(function (x) { names[x.key] = '车外系统日志 ' + x.label; });
       return {rev: book.rev, list: book.list, use: book.use, car: CAR, labels: names};
     },
+    morph: morph.op,
     'talk/start': function (b) {
       if (d.now) d.now = null;
+      morph.drop();
       if (!d.talk.on || d.talk.src === 'phone') d.talk = {on: true, src: 'page', at: now(), deferred: d.mode !== 'live' && !b.sing};
       d.talk.kind = b.sing ? 'sing' : b.latch ? 'latch' : 'hold';
     },
     'talk/stop': function (b) {
       var t = d.talk;
-      if (t.on && t.deferred && !b.drop) sound('take', 'take', '你说的话', now() - t.at);
+      function out() { sound('take', 'take', '你说的话', ms); }
+      var ms = now() - t.at;
+      if (t.on && t.deferred && !b.drop && !morph.turn(out)) out();
       t.on = false;
     },
     shout_mode: function (b) { d.mode = b.mode; d.talk.on = false; },
@@ -330,8 +380,8 @@
       if (b.op === 'drop') { have[b.id] = false; if (d.set.say_who === b.id) d.set.say_who = VOX.filter(function (x) { return x.id === b.id; })[0].sex; }
       return {voice: voices()};
     },
-    play: function (b) { var s = find(b.ref); sound('clip', b.ref, s.name, s.dur, b.loop); },
-    stop: function (b) { d.now = null; if (b.sound) return; W.state = 0; d.talk.on = false; d.music.pos = pos(); d.music.playing = false; d.sing.mics = []; },
+    play: function (b) { morph.drop(); var s = find(b.ref); sound('clip', b.ref, s.name, s.dur, b.loop); },
+    stop: function (b) { morph.drop(); d.now = null; d.inside = ''; if (!b.sound || b.inside) auto.now = null; if (b.sound) return; W.state = 0; d.talk.on = false; d.music.pos = pos(); d.music.playing = false; d.sing.mics = []; },
     volume: function (b) { Object.assign(d.vol, b); },
     listen: function (b) { d.cabin = d.cabin === b.ref ? '' : b.ref; setTimeout(function () { d.cabin = ''; }, 1500); },
     'sound/delete': function (b) { sounds = sounds.filter(function (x) { return x.id !== b.id; }); },
@@ -500,6 +550,9 @@
     settings: function (b) {
       if (b.debug === false) { scene.trial.on = false; scene.learn.state = 'idle'; }
       if (b.music_on && !b.sure) return {ok: false, error: '放歌和唱歌可能损坏车外喇叭，需要确认后打开'};
+      var bad = [['out_most', MOSTS], ['out_sum', SUMS]].filter(function (x) { return b[x[0]] != null && b[x[0]] !== x[1][0]; });
+      if (bad.length && !b.sure) return {ok: false, error: '调高上限可能损坏车外喇叭，需要确认后修改'};
+      if (bad.some(function (x) { return x[1].indexOf(b[x[0]]) < 0; })) return {ok: false, error: '没有这一档'};
       delete b.sure;
       Object.keys(b).forEach(function (k) { if (k === 'theme') d.theme = b.theme; else if (k === 'mode') d.sandbox = b.mode === 'sandbox'; else if (k === 'quick') d.quick = b.quick; else if (k === 'home') d.home = b.home; else if (k === 'guided' || k === 'noticed') d[k] = b[k]; else if (/^said_/.test(k)) d.said[k.slice(5)] = b[k]; else if (k === 'phone') d.phone.on = b.phone; else d.set[k] = b[k]; });
     },
@@ -574,8 +627,8 @@
     return o;
   };
   d.noext = T300 || T500;
-  var SLOW = ['rec/stop', 'sound/builtins', 'tts', 'files', 'import', 'channel/probe', 'diag', 'report', 'bg/list', 'bg/pick', 'mind?look', 'cars?online', 'cars?fetch', 'cars?files', 'auto?find', 'auto?here'], QR = '';
-  window.__mock = {d: d, W: W, api: api, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
+  var SLOW = ['rec/stop', 'sound/builtins', 'tts', 'files', 'import', 'channel/probe', 'diag', 'report', 'bg/list', 'bg/pick', 'mind?look', 'cars?online', 'cars?fetch', 'cars?files', 'auto?find', 'auto?here', 'morph?save', 'morph?hear'], QR = '';
+  window.__mock = {d: d, W: W, api: api, morph: morph, fakeMorph: fakeMorph, scene: scene, auto: auto, of: function (k) { return scene.list.filter(function (x) { return x.key === k; })[0]; }, book: book, mind: mind, fakeMind: fakeMind, fakeShop: fakeShop, gotVoice: gotVoice, voices: voices, have: have, back: function () { return back; }, shelf: SHELF, backOf: backOf, ownBack: ownBack, join: join, take: function (from, ago, dur) { takes.unshift({id: 't' + now() + (ago || ''), at: now() - (ago || 0) * 60000, dur: dur || 2400, from: from, name: '', wave: envelope(64, 4)}); takes.length = Math.min(10, takes.length); }, say: say, qr: function (s) { QR = s; }};
   window.CarTalkHost = {
     call: function (s) {
       var r = JSON.parse(s), f = api[r.path.replace('/api/', '')];

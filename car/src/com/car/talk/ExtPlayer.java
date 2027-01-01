@@ -8,6 +8,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 车外整段播放：音效、文字播报、录音喊话、场景音共用这一个播放器。
@@ -17,8 +19,8 @@ import java.util.Map;
  * 场景音更是提前传好，锁车那一刻不用再传任何数据。
  *
  * 车外喇叭同一时刻只允许一个声音，所以这里也只允许一个任务，新任务会先停掉旧的。
- * 停止靠结束我们自己启动的那个播放进程（按进程号），松手即静。
- * 没人停的话自己也会停：放之前、放的时候都要过 {@link Fuse} 这一关。
+ * 停止靠结束我们自己启动的那个播放进程（按进程号），松手即静；排着队的、还在连车外的一起取消。
+ * 没人停的话自己也会停：每一遍放之前、放的时候都要过 {@link Fuse} 这一关。
  */
 final class ExtPlayer {
     private static final String TAG = "ExtPlayer";
@@ -39,14 +41,18 @@ final class ExtPlayer {
     /** 高清的整段传过去再放，不用边传边播 */
     private static final int HD_MS = 30000;
     private static final int CACHE_MAX = 40, CACHE_BYTES = 16 << 20;
+    /** 车外喇叭刚响得太多，倒车、转向这类等的条件还在的，头一遍最多等它歇这么久，再久就不响了 */
+    private static final int WAIT_MS = 30000;
 
     /** 每一轮开播前取一次声音，循环播放中途调音量才能生效。rate 是要的采样率 */
     interface Pcm { int ms(); byte[] get(int rate); }
     /** 每一轮开播前问一次；返回 false 就不再重复（倒车音：退出倒挡即停） */
     interface Hold { boolean ok(); }
-    /** 另有去处时由它接手并返回 true：演练模式在车里放，歌在放时叠到歌上 */
+    /** 另有去处时由它接手并返回 true：演练模式在车里放，歌在放时叠到歌上，接了 USB 声卡的走 {@link #other} */
     interface Route { boolean play(Job j, Pcm src) throws IOException; }
     static volatile Route route;
+    /** 原车以外的喇叭：放一整段，放完了，或者 on 说不用放了才返回 */
+    interface Speaker { void play(byte[] pcm, Hold on); }
 
     static final class Job {
         final int kind;
@@ -56,12 +62,12 @@ final class ExtPlayer {
         int rounds = 1;
         /** 场景音循环的，从头一声起最多重复到多久；0 = 照一般的 */
         int most = 0;
+        /** 这一遍从哪个喇叭响，记在哪一笔上。走 USB 声卡时由 Route 改 */
+        volatile Fuse fuse = Fuse.CAR;
         /** 喇叭被系统占用时最多等多久 */
         int busyWaitMs = 900;
         /** 指定用哪种高清参数放（试听高清音质用），0 = 按设置来 */
         int hdWay = 0;
-        /** 闪灯类（双闪、左右转向）：信号在就一直响，靠 Fuse 发热保护控时长，不卡固定总时长；长音效也照样循环 */
-        boolean held;
         Hold hold;
         volatile boolean stop;
         volatile boolean sounding;
@@ -71,6 +77,8 @@ final class ExtPlayer {
         volatile int durMs;
         /** 一共响了多久 */
         volatile long rang;
+        /** 头一遍从什么时候开始响的 */
+        private long first;
         /** 录的时候已经提醒过太长了，播的时候不再说一遍 */
         boolean told;
         /** 不是放完的，也不是人停的：为什么停了，给人看的一句话 */
@@ -80,12 +88,17 @@ final class ExtPlayer {
         /** 这一遍前面垫多久低音，见 Outside。force 不是负数就照它的（量喇叭多久才醒时用） */
         private int lead;
         int force = -1;
+        /** 在它之前喊停过几次。松手以后还要等一会儿才放的（变声），从松手那时算起 */
+        int born = HALTS.get();
 
         Job(int kind, String id, String label) {
             this.kind = kind;
             this.id = id == null ? "" : id;
             this.label = label == null ? "" : label;
         }
+
+        /** 不用再放了：有人停，或者等的那个条件没了（退出倒挡） */
+        private boolean off() { return stop || hold != null && !hold.ok(); }
     }
 
     private final Object linkLock = new Object();
@@ -93,11 +106,14 @@ final class ExtPlayer {
     private boolean swept;
     /** 本次运行里确认已经在车外的文件，按最近使用排序 */
     private final LinkedHashMap<String, Integer> known = new LinkedHashMap<String, Integer>(32, 0.75f, true);
-    private volatile Job current;
+    private final AtomicReference<Job> current = new AtomicReference<Job>();
+    /** 喊停过几次。喊停的时候还排着队的，轮到了也不放 */
+    private static final AtomicInteger HALTS = new AtomicInteger();
+    static int halts() { return HALTS.get(); }
 
-    Job current() { return current; }
+    Job current() { return current.get(); }
 
-    boolean busy() { return current != null; }
+    boolean busy() { return current.get() != null; }
 
     // ---------------------------------------------------------------- 先把喇叭叫醒
 
@@ -107,6 +123,8 @@ final class ExtPlayer {
     private volatile Thread hum;
     private volatile int humPid;
     private volatile long humAt;
+    /** 最后一段垫到什么时候为止。过了就不用去结束它，那个进程号可能已经是别人的了 */
+    private volatile long humEnd;
     /** 车外存储满了，这段低音传不上去，就不垫了 */
     private volatile boolean noHum;
 
@@ -146,6 +164,7 @@ final class ExtPlayer {
                             int pid = QnxClient.parsePid(command(QnxClient.buildLaunchAfter(humPid, true, ChannelConfig.waveArgs(), f)));
                             if (pid <= 0) return;
                             humPid = pid;
+                            humEnd = Fuse.now() + HUM_MS + 500;
                             if (humAt == 0) humAt = System.currentTimeMillis();
                         }
                         for (long next = System.currentTimeMillis() + HUM_MS - 60; hum == Thread.currentThread() && System.currentTimeMillis() < next; ) ExtPlayer.sleep(15);
@@ -162,7 +181,7 @@ final class ExtPlayer {
     private int endHum() {
         hum = null;
         synchronized (linkLock) {
-            int pid = humPid;
+            int pid = Fuse.now() < humEnd ? humPid : 0;
             humPid = 0;
             humAt = 0;
             return pid;
@@ -184,26 +203,42 @@ final class ExtPlayer {
         return j.kind == SCENE ? Outside.wakeMs : Outside.lead();
     }
 
-    /** 停掉正在播的，并等它真正安静下来 */
+    /** 停掉正在播的，排着队的也不放了。马上返回 */
+    void halt() {
+        HALTS.incrementAndGet();
+        drop(current.get());
+    }
+
+    /** 同上，并等它真正安静下来 */
     void stop(long waitMs) {
-        Job j = current;
+        Job j = current.get();
+        halt();
+        long end = Fuse.now() + waitMs;
+        while (j != null && !j.done && Fuse.now() < end) sleep(10);
+    }
+
+    /** 不要这一个了。还没出声的（正在连车外、正在传）不等它：连一次可能要几十秒，它回头看到停了自己会收 */
+    private void drop(Job j) {
         if (j == null) return;
         j.stop = true;
-        long end = System.currentTimeMillis() + waitMs;
-        while (!j.done && System.currentTimeMillis() < end) sleep(10);
+        if (j.sounding) return;
+        j.done = true;
+        if (j.kind == SHOUT) hum = null;          // 录音时替它垫着的低音，垫完这一段就不再垫
+        current.compareAndSet(j, null);
     }
 
     /** 播完（或被停）才返回。放不出来时抛异常，说明原因 */
     void play(Job j, Pcm src) throws IOException {
         ExtStream.hurry = true;               // 低延迟的自检正占着喇叭的话，马上让开
         synchronized (this) {
-            Job old = current;
-            if (old != null) old.stop = true;
-            for (int i = 0; old != null && !old.done && i < 250; i++) sleep(10);
-            current = j;
+            Job old = current.get();
+            drop(old);
+            for (int i = 0; old != null && !old.done && j.born == HALTS.get() && i < 250; i++) sleep(10);
+            current.set(j);
         }
+        if (j.born != HALTS.get()) drop(j);
         j.lead = lead(j);
-        long first = Fuse.now();
+        j.first = Fuse.now();
         String what = j.id.matches("[\\w.:-]{1,40}") ? j.id : "一段声音";
         Log.did("车外", "放 " + what);
         try {
@@ -211,26 +246,22 @@ final class ExtPlayer {
                 j.durMs = src.ms();
                 if (j.durMs <= 0) break;
                 j.round++;
+                j.fuse = Fuse.CAR;
+                long was = j.startAt;
                 Route r = route;
                 if (r == null || !r.play(j, src)) {
-                    long rest = j.round == 1 ? Fuse.rest(j.durMs, Fuse.now()) : 0;
-                    if (rest > 0) throw new IOException(Fuse.later(rest));
+                    if (!room(j)) { j.round--; break; }
                     if (!playHd(j, src)) {
                         if (j.durMs > LONG_MS) playLong(j, src.get(RATE));
                         else playShort(j, src.get(RATE), RATE, ChannelConfig.waveArgs());
                     }
                 }
-                j.rang += j.durMs;
-                if (j.round == 1) first = Fuse.now() - j.durMs - j.lead;          // 头一遍可能要先传文件，传的工夫不算
-                if (j.rounds == 0 || j.round < j.rounds) {
-                    long gap = j.gapMs;
-                    if (j.rounds == 0) {
-                        if (j.held && j.hold != null) {
-                            gap = Math.max(Fuse.sceneGap(j.rang, j.durMs, gap), Fuse.rest(j.durMs, Fuse.now()));
-                        } else gap = Fuse.gap(j.most, j.rang, Fuse.now() - first, j.durMs, gap);
-                    }
+                if (j.startAt != was) j.rang += Math.max(0, Math.min(j.durMs, System.currentTimeMillis() - j.startAt));
+                if (j.round == 1) j.first = Fuse.now() - j.durMs;          // 头一遍可能要先传文件，传的工夫不算
+                if (!j.stop && (j.rounds == 0 || j.round < j.rounds)) {
+                    long gap = j.rounds == 0 ? j.fuse.gap(j.most, j.rang, Fuse.now() - j.first, j.durMs, j.gapMs) : j.gapMs;
                     if (gap < 0) {
-                        if (!j.stop) j.over = j.most > 0 ? "已重复 " + j.most / 1000 + " 秒，自动停止" : "已循环 " + Fuse.LOOP_MS / 1000 + " 秒，自动停止";
+                        j.over = j.most > 0 ? "已重复 " + Fuse.span(j.most) + "，自动停止" : j.fuse.looped();
                         break;
                     }
                     /* 两遍之间停得久，喇叭又歇了，下一遍前面还要垫；垫的时间算在停顿里 */
@@ -239,12 +270,47 @@ final class ExtPlayer {
                 }
             }
         } finally {
-            hush();
+            if (!j.done) hush();          // 早就不要了的，现在垫着的是别人的
             j.sounding = false;
             j.done = true;
-            synchronized (this) { if (current == j) current = null; }
+            current.compareAndSet(j, null);
             Log.did("车外", "停 " + what + "，放了 " + j.round + " 遍" + (j.stop ? "，叫停的" : "") + (j.over.length() > 0 ? "，" + j.over : ""));
         }
+    }
+
+    /**
+     * 喇叭刚响得太多，这一遍放不放得下。等的条件还在的（倒车、转向、双闪），歇够了再放；
+     * 别的，头一遍放不下就说清楚要等多久，后面几遍放不下就到此为止。
+     */
+    private boolean room(Job j) throws IOException {
+        while (!j.off()) {
+            long now = Fuse.now(), rest = j.fuse.rest(j.durMs, now);
+            if (rest <= 0) return true;
+            boolean wait = j.hold != null && (j.round == 1 ? rest <= WAIT_MS : now + rest + j.durMs - j.first <= j.most);
+            if (!wait && j.round == 1) throw new IOException(j.fuse.refuse(j.durMs, now));
+            if (!wait) { j.over = j.fuse.why(j.durMs, now); return false; }
+            if (rest > Outside.NAP_MS) j.lead = Outside.wakeMs;
+            pause(j, (int) rest);
+        }
+        return false;
+    }
+
+    /** 从别的喇叭放这一遍（接了 USB 声卡时 {@link Route} 叫的）。时长照样管：放不下的不放，响到头就停 */
+    void other(final Job j, Fuse f, Pcm src, int rate, Speaker s) throws IOException {
+        j.fuse = f;
+        if (!room(j)) { j.round--; j.stop = true; return; }
+        byte[] pcm = src.get(rate);
+        j.startAt = System.currentTimeMillis();
+        j.sounding = true;
+        f.ring(j.durMs, Fuse.now());
+        try {
+            s.play(pcm, new Hold() {
+                @Override public boolean ok() {
+                    if (enough(j)) j.stop = true;
+                    return !j.stop;
+                }
+            });
+        } finally { f.quiet(Fuse.now()); }
     }
 
     /** 用户听过、确认能响的高清参数（见 QnxClient.hdWaveArgs），0 = 没开 */
@@ -281,20 +347,22 @@ final class ExtPlayer {
         /* 等多久用只往前走的钟数：车机联网后会改系统时间，照那个等可能等上几个小时 */
         long left = j.startAt + j.durMs - System.currentTimeMillis(), end = Fuse.now() + left + EDGE_MS;
         Outside.sounds(j.startAt + j.durMs);
-        Fuse.ring(left, Fuse.now());
         while (!j.stop && Fuse.now() < end) if (enough(j)) j.stop = true; else sleep(15);
-        if (Fuse.now() < end) {
-            command(QnxClient.buildKill(pid));
-            Outside.sounds(System.currentTimeMillis());
-            Fuse.quiet(Fuse.now());
-        }
+        if (Fuse.now() < end) kill(j, pid);
     }
 
-    /** 放到一半要不要停：等的那个条件没了（退出倒挡），或者车外连着响太久了 */
+    private void kill(Job j, int pid) throws IOException {
+        try { command(QnxClient.buildKill(pid)); }
+        finally { j.fuse.quiet(Fuse.now()); }
+        Outside.sounds(System.currentTimeMillis());
+    }
+
+    /** 放到一半要不要停：等的那个条件没了（退出倒挡），或者车外响到头了 */
     private static boolean enough(Job j) {
-        if (j.hold != null && !j.hold.ok()) return true;
-        if (Fuse.heat(Fuse.now()) < Fuse.MOST_MS) return false;
-        j.over = Fuse.HOT;
+        if (j.off()) return true;
+        String why = j.fuse.full(Fuse.now());
+        if (why.length() == 0) return false;
+        j.over = why;
         return true;
     }
 
@@ -302,7 +370,8 @@ final class ExtPlayer {
     private int launch(Job j, byte[] wav, String f, int rate, String args) throws IOException {
         long giveUp = System.currentTimeMillis() + j.busyWaitMs;
         for (int miss = 0; !j.stop; ) {
-            String out = command(QnxClient.buildLaunchAfter(endHum(), false, args, f));
+            String out = command(QnxClient.buildLaunchAfter(endHum(), false, args, f), 3000, j);
+            if (out == null) return -1;
             if (out.contains("CTMISS_")) {
                 if (++miss > 2) throw new IOException("车外声音文件丢失，请稍后再试");
                 synchronized (known) { known.remove(f); }
@@ -311,13 +380,16 @@ final class ExtPlayer {
             }
             int pid = QnxClient.parsePid(out);
             if (pid <= 0) throw new IOException("车外播放没有启动");
+            long now = Fuse.now();
             j.startAt = System.currentTimeMillis() + j.lead;
             j.sounding = true;
+            j.fuse.ring(j.durMs, now + j.lead, now);
             if (j.lead + j.durMs < 450) return pid;
             pause(j, 170);
-            if (j.stop) { command(QnxClient.buildKill(pid)); return -1; }
+            if (j.stop) { kill(j, pid); return -1; }
             if (command(QnxClient.buildAlive(pid)).contains("CTUP_")) return pid;
             j.sounding = false;
+            j.fuse.quiet(Fuse.now());
             if (System.currentTimeMillis() > giveUp) throw new IOException("车外喇叭被占用，请稍后再试");
             pause(j, 220);
         }
@@ -338,12 +410,12 @@ final class ExtPlayer {
     private void playOut(Job j, MusicOut s) throws IOException {
         try {
             s.open();
-            if (j.stop) return;
+            if (j.off()) return;
             s.launch();
-            j.startAt = System.currentTimeMillis() + (s instanceof PieceOut ? PieceOut.PUSH_LEAD_MS : 0) + j.lead;
+            long now = Fuse.now(), wait = (s instanceof PieceOut ? PieceOut.PUSH_LEAD_MS : 0) + j.lead, end = now + wait + j.durMs + EDGE_MS + 200, check = now + wait + 4000;
+            j.startAt = System.currentTimeMillis() + wait;
             j.sounding = true;
-            long now = Fuse.now(), left = j.startAt + j.durMs - System.currentTimeMillis(), end = now + left + EDGE_MS + 200, check = now + left - j.durMs + 4000;
-            Fuse.ring(left, now);
+            j.fuse.ring(j.durMs, now + wait, now);
             while (!j.stop && Fuse.now() < end) {
                 if (enough(j)) { j.stop = true; break; }
                 sleep(20);
@@ -355,14 +427,14 @@ final class ExtPlayer {
         } finally {
             s.stop();
             Outside.sounds(System.currentTimeMillis());
-            Fuse.quiet(Fuse.now());
+            j.fuse.quiet(Fuse.now());
         }
     }
 
     /** 提前把一段声音传到车外，之后播放只需要一条命令。正在播放时不抢连接 */
     void prepare(Pcm src) throws IOException {
         int ms = src.ms();
-        if (ms <= 0 || current != null) return;
+        if (ms <= 0 || busy()) return;
         if (hd(ms)) {
             try { ensure(WavUtil.pcmToWav(Outside.before(src.get(HD), HD, Outside.wakeMs), HD), HD); return; } catch (NoPull ignore) { }
         }
@@ -463,21 +535,27 @@ final class ExtPlayer {
     }
 
     /** 发一条短命令；连接断了就重连一次再发 */
-    private String command(String cmd) throws IOException { return command(cmd, 3000); }
+    private String command(String cmd) throws IOException { return command(cmd, 3000, null); }
 
-    private String command(String cmd, int ms) throws IOException {
+    /** @param j 这条命令是替它发的：等连接的时候它已经停了，就不发，返回 null。不看这一眼，停了几十秒以后还会响一下 */
+    private String command(String cmd, int ms, Job j) throws IOException {
         synchronized (linkLock) {
-            try { return link().run(cmd, ms); }
+            try { return send(cmd, ms, j); }
             catch (IOException e) {
+                if (j != null && j.off()) return null;
                 Log.w(TAG, "命令失败，重连后重发: " + e.getMessage());
                 dropLink();
-                return link().run(cmd, ms);
+                return send(cmd, ms, j);
             }
         }
     }
+    private String send(String cmd, int ms, Job j) throws IOException {
+        QnxClient q = link();
+        return j != null && j.off() ? null : q.run(cmd, ms);
+    }
 
     /** 诊断用：发一条只读的命令，返回它输出的内容 */
-    String ask(String cmd, int ms) throws IOException { return command(cmd, ms); }
+    String ask(String cmd, int ms) throws IOException { return command(cmd, ms, null); }
 
     /** 车外连接的状况，界面据此提示：空 = 还没试过，ok = 通，其余是连不上的原因 */
     static volatile String linkState = "";
@@ -527,7 +605,7 @@ final class ExtPlayer {
 
     /** 保持连接是热的；断了顺手重连。返回现在能不能用 */
     boolean keepAlive() {
-        if (current != null) return true;
+        if (busy()) return true;
         synchronized (linkLock) {
             try {
                 if (link != null) link.run("true", 1500);
@@ -551,7 +629,7 @@ final class ExtPlayer {
     private static void pause(Job j, int ms) {
         long end = Fuse.now() + ms;
         while (!j.stop && Fuse.now() < end) {
-            if (j.hold != null && !j.hold.ok()) { j.stop = true; break; }
+            if (j.off()) { j.stop = true; break; }
             sleep(Math.min(20, Math.max(1, end - Fuse.now())));
         }
     }

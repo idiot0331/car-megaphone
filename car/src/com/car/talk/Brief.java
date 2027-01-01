@@ -24,7 +24,7 @@ final class Brief {
     private Brief() { }
 
     /** 只要这几种记录：别的里面可能有名字。实时喊话每一片都记一行，看不过来，只留出错的 */
-    private static final String LIKE = "(?:Scenes|CarState|LogTail|SignalLearn|ExtPlayer|ExtStream|LiveTalk|BallTalk|QnxClient|RecShout|Tune|Update|HardKeyBinder|VrKeyTalk|VrKeyUp|FloatBall|VehicleMonitor|TalkHost|CarTalkDsp|Ai|Mind|Book|Sing|闪退): "
+    private static final String LIKE = "(?:Scenes|CarState|LogTail|SignalLearn|ExtPlayer|ExtStream|LiveTalk|BallTalk|QnxClient|RecShout|Tune|Update|HardKeyBinder|VrKeyTalk|VrKeyUp|FloatBall|VehicleMonitor|TalkHost|CarTalkDsp|Ai|Mind|Book|Sing|Morph|Volc|闪退): "
             + "(?!(?:push|play)\\[\\d+\\] (?!失败)|片\\d|人声写入#|transact|scene action)";
 
     static String text(Context c) {
@@ -37,11 +37,12 @@ final class Brief {
         String link = ExtPlayer.linkState;
         if (!ChannelConfig.ready()) s.append("车外喇叭：这款车还没适配，没有连上车外系统，所有声音只在车里响。演练模式不用管");
         else s.append("车外喇叭：").append(link.equals("ok") ? "已接通" : link.length() == 0 ? "这次打开还没用过" : "接不通，" + link).append("。演练模式").append(TalkHost.isSandbox() ? "开着，所有声音只在车里响" : "关着");
-        s.append("。").append(Outside.wakeMs == 0 ? "喇叭没有预热" : "喇叭提前 " + Outside.wakeMs + " 毫秒预热").append(sp.contains("wake_said") ? "，测量过" : "，没有测量").append('\n');
+        s.append("。").append(Outside.wakeMs == 0 ? "喇叭没有预热" : "喇叭提前 " + Outside.wakeMs + " 毫秒预热").append(sp.contains("wake_said") ? "，测量过" : "，没有测量").append("。播放时长上限：")
+                .append(UsbSpeaker.isUsbReady() ? "接了 USB 声卡，上限固定，循环播放、声浪和一直开着的麦克风 " + Fuse.span(Fuse.USB.loop()) + "，喊话和音效连续响 " + Fuse.span(Fuse.USB.most()) : "连续响 " + Fuse.span(Fuse.CAR.most()) + "，10 分钟内累计" + (Fuse.CAR.sum() == 0 ? "不限" : " " + Fuse.span(Fuse.CAR.sum()))).append('\n');
         String way = h.shoutMode();
         s.append("喊话方式：").append(way.equals("live") ? "实时喊话" : way.equals("rec") ? "录音试听" : "松手播出").append("。喊话音量 ").append(WavUtil.volumeLevel).append("，音效音量 ").append(WavUtil.sfxVolumeLevel).append("，都是满分 10\n");
         s.append("高清音质").append(on(ExtPlayer.hdWay > 0)).append("，喊话时降噪").append(on(sp.getBoolean("nr", false)))
-                .append("，声音加厚").append(on(sp.getBoolean("vb", false))).append("，声音效果是").append(new String[]{"原声", "大喇叭", "对讲机", "低沉", "混响"}[Math.max(0, Math.min(4, WavUtil.voiceMode))]).append('\n');
+                .append("，声音加厚").append(on(sp.getBoolean("vb", false))).append("，声音效果是").append(new String[]{"原声", "大喇叭", "对讲机", "低沉", "混响"}[Math.max(0, Math.min(4, WavUtil.voiceMode))]).append("。变声（松手播出时用火山引擎换声音）").append(Morph.get(c).about()).append('\n');
         s.append("权限：麦克风").append(has(c, Manifest.permission.RECORD_AUDIO)).append("，存储").append(has(c, Manifest.permission.READ_EXTERNAL_STORAGE)).append("，悬浮窗").append(FloatBallService.canDraw(c) ? "有" : "没有").append('\n');
         s.append("悬浮球").append(on(sp.getBoolean("ball", true))).append(FloatBallService.running ? "" : "，现在没显示").append("。开机自动显示").append(on(sp.getBoolean("autostart", false))).append("。方向盘语音键喊话").append(key(c, sp)).append('\n');
         PhoneLink p = PhoneLink.get(c);

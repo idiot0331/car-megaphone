@@ -48,7 +48,7 @@ final class Host {
     /** 定时来拉的不记，别的都记一笔，排查时好对时间 */
     private static final List<String> POLL = Arrays.asList("me/state", "me/bar", "me/buzz", "me/ls", "me/bg", "car/state", "car/setup", "car/scene", "car/music", "car/say", "car/takes", "car/bg", "me/at"),
             /* 打的字、密钥在里面，只记是哪一种操作；光是来看看的不记 */
-            SHY = Arrays.asList("me/tts", "me/mind", "me/shop", "car/book", "car/cars", "me/logs");
+            SHY = Arrays.asList("me/tts", "me/mind", "me/morph", "me/shop", "car/book", "car/cars", "car/morph", "me/logs");
 
     @JavascriptInterface public String call(String s) {
         try {
@@ -58,7 +58,7 @@ final class Host {
             JSONObject b0 = r.optJSONObject("body");
             final JSONObject b = b0 == null ? new JSONObject() : b0;
             String op = b.optString("op"), more = " " + (SHY.contains(path) ? op : b);
-            if (!POLL.contains(path) && !op.equals("shown") && !(op.length() == 0 && path.matches("me/mind|car/book|car/cars"))) {
+            if (!POLL.contains(path) && !op.equals("shown") && !(op.length() == 0 && path.matches("me/mind|me/morph|car/book|car/cars|car/morph"))) {
                 Log.i("点了", path + (more.length() > 400 ? more.substring(0, 400) + "…" : more));
                 Log.did("手机", path + (SHY.contains(path) ? " " + op : Log.brief(b)));
                 if (!path.equals("me/up")) hub.acted = SystemClock.elapsedRealtime();
@@ -182,6 +182,8 @@ final class Host {
             case "me/bg": return ok().put("bg", hub.back.json());
             /* AI 助手，op 见 Mind.handle；look 看看会发什么、give 也给车机用，要等一会儿 */
             case "me/mind": return b.optString("op").matches("look|give") ? null : hub.mind.handle(b).put("car", hub.twin.json());
+            /* 变声的账号，没连着车机时先存在手机上 */
+            case "me/morph": return hub.morph(b);
             /* 打开网页：申请密钥、作者主页、参考的项目、提意见 */
             case "me/web": {
                 String url = b.optString("url");
@@ -306,7 +308,7 @@ final class Host {
                 .put("defer", sp.getBoolean("defer", false)).put("sense", sp.getInt("sense", 1)).put("nr", sp.getBoolean("nr", true)).put("awake", sp.getBoolean("awake", true))
                 .put("noticed", sp.getInt("noticed", 0) >= AppVersion.CODE).put("guided", sp.getBoolean("guided", false)).put("wrong", onCar())
                 .put("said", new JSONObject().put("mic", sp.getBoolean("said_mic", false)).put("song", sp.getBoolean("said_song", false)))
-                .put("shop", hub.shop.json(hub.voiceWant)).put("bg", hub.back.brief()).put("mic", hub.talker.allowed()).put("jobs", hub.files.json()).put("app", AppVersion.TEXT).put("ai", hub.mind.on()).put("tell", Tell.on())
+                .put("shop", hub.shop.json(hub.voiceWant)).put("bg", hub.back.brief()).put("mic", hub.talker.allowed()).put("jobs", hub.files.json()).put("app", AppVersion.TEXT).put("ai", hub.mind.on()).put("morph", hub.morphJson()).put("tell", Tell.on())
                 .put("up", new JSONObject().put("phone", hub.mine.json(AppVersion.NAME)).put("car", hub.cars.json(l.version)))
                 .put("dark", (ui.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
     }

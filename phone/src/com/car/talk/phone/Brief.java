@@ -20,7 +20,7 @@ import java.util.Locale;
 final class Brief {
     private Brief() { }
 
-    private static final String LIKE = "(?:CarLink|Finder|Talker|Singer|MicService|Update|Files|Voice|Ai|Mind|Book|页面|闪退): ";
+    private static final String LIKE = "(?:CarLink|Finder|Talker|Singer|MicService|Update|Files|Voice|Ai|Mind|Morph|Book|页面|闪退): ";
 
     static String text(Context c, Hub h) {
         StringBuilder s = new StringBuilder("用户正在用：手机端\n\n== 手机\n");

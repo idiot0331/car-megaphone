@@ -57,6 +57,9 @@ final class UsbSpeaker {
         return u != null && u.enabled && u.device() != null;
     }
 
+    /** 现在往车外送的声音记在哪一笔上：原车喇叭，还是车主接在 USB 声卡上的喇叭 */
+    static Fuse fuse() { return isUsbReady() ? Fuse.USB : Fuse.CAR; }
+
     static AudioDeviceInfo activeDevice() {
         UsbSpeaker u = I;
         return u != null && u.enabled ? u.device() : null;

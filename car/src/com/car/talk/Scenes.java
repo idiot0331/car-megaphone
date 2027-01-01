@@ -38,13 +38,13 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
     private static final String[] NAMES = {"锁车", "解锁", "没关好", "倒车", "安全带", "低电量", "左转", "右转", "起步", "停车", "启动", "熄火", "空挡", "双闪", "开门", "充电"};
     private static final String[] WHEN = {
             "在车外锁车时响一次，行车自动落锁不响", "在车外解锁时响一次", "锁车时车门、后备箱或车窗没关好就响，并说出是哪里", "挂入 R 挡时响，退出即停", "挂 D 或 R 挡，主驾未系安全带时响", "电量低于设定值时响，每次行程响一次",
-            "30 km/h 以下打左转向灯时响，关灯即停", "30 km/h 以下打右转向灯时响，关灯即停",
+            "打左转向灯时响，关灯即停", "打右转向灯时响，关灯即停",
             "从 P 挡挂 D 挡时响一次", "挂回 P 挡时响一次", "车通电时响一次", "车断电时响一次",
             "挂入 N 挡时响一次", "打开双闪时响，关闭即停", "停车开门时响一次，提醒后方来人", "插上充电枪时响一次"
     };
     /** 条件一直在就可以一直响的；倒车、转向、双闪默认一直响，安全带默认只响一次 */
     private static final List<String> LASTING = Arrays.asList("reverse", "left", "right", "hazard", "belt"), LOOPED = LASTING.subList(0, 4);
-    /** 闪灯类：左转、右转、双闪。信号在就一直响（和倒车不同，不卡固定总时长），自己传的长音效也照样循环 */
+    /** 闪灯类：左转、右转、双闪。灯亮着就接着响，自己传的长音效也照样循环，最多响 3 分钟 */
     private static final List<String> BLINK = Arrays.asList("left", "right", "hazard");
     /** 默认在车里响的 */
     private static final List<String> INSIDE = Arrays.asList("belt", "low", "start", "off");
@@ -214,6 +214,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
 
     /** 响得太勤了，多半是信号认错了、来回跳：先不响，歇一阵再说 */
     private boolean many(String key) {
+        often.most = UsbSpeaker.isUsbReady() ? Fuse.SUM_MS : Fuse.CAR.sum();
         String o = often.ring(key, Fuse.now());
         if (o.length() == 0) return false;
         past.did(key, "触发太频繁，已暂停");
@@ -292,8 +293,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         j.busyWaitMs = 2500;          // 原厂的锁车提示可能正在响，等它响完
         if (hold) {
             if (loops(key)) j.rounds = 0;
-            j.most = "reverse".equals(key) ? Fuse.REVERSE_MS : Fuse.REPEAT_MS;
-            j.held = BLINK.contains(key);          // 闪灯类长音效也要循环，不卡 REPEAT_MS 上限
+            j.most = most(key);
             j.hold = new ExtPlayer.Hold() {
                 @Override public boolean ok() {
                     return on(key) && !inside(key) && level() > 0 && logic.holds(key, System.currentTimeMillis());
@@ -304,12 +304,16 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
         try {
             try { ExtPlayer.get().play(j, source(key, open(why == null), j.rounds == 0)); }
             finally { if (why == null) often.loud(j.rang, Fuse.now()); }
-            note(key, j.over.length() > 0 ? j.over : why == null ? "已播放" : why, why == null);
-            if (j.over.length() > 0) TalkHost.get(app).warn("「" + name(key) + "」" + j.over);
+            if (j.over.length() > 0 && BLINK.contains(key)) logic.mute(key, System.currentTimeMillis());          // 响满了：灯还亮着也不再响
+            note(key, j.over.length() > 0 ? j.over : j.rang == 0 ? "已停止，未播放" : why == null ? "已播放" : why, why == null);
+            if (j.over.length() > 0) TalkHost.get(app).warn(Fuse.told(j.over) ? j.over : "「" + name(key) + "」" + j.over);
         } catch (IOException e) {
             note(key, e.getMessage(), why == null);
         }
     }
+
+    /** 条件一直在的场景，最多重复到多久 */
+    private static int most(String key) { return "reverse".equals(key) ? Fuse.REVERSE_MS : BLINK.contains(key) ? Fuse.BLINK_MS : Fuse.REPEAT_MS; }
 
     /** 识别信号、试车时的一句提示，念完才返回。车里车外一起念：人可能在车上，也可能下了车。音量跟场景走 */
     @Override public void say(String cue, boolean outside) {
@@ -353,7 +357,14 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
     /** 车里正在响的是哪个场景，没有就是空 */
     String speaking() { return speaking; }
     /** 车里的提醒马上停 */
-    void hush() { quiet++; }
+    private void hush() { quiet++; }
+    /** 人按了停止：车里的马上停；转向、双闪的灯还亮着也不再响。@param outside 车外正在响的那个场景，没有是空 */
+    void halt(String outside) {
+        long now = System.currentTimeMillis();
+        logic.mute(outside, now);
+        logic.mute(speaking, now);
+        hush();
+    }
 
     private void speak(final String key, final String why) {
         if (speaking.length() > 0 && SystemClock.elapsedRealtime() > yields) hush();       // 自己选了一段长的还在放，让给新的
@@ -367,6 +378,7 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
             }
         };
         if (level() == 0) { note(key, MUTE, why == null); return; }
+        final long[] began = {0};
         cabin.execute(new Runnable() {
             @Override public void run() {
                 /* 有人正对着车里的麦克风说话，等他说完，不然提醒会被一起播到车外 */
@@ -380,7 +392,9 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
                 speaking = key;
                 /* 安全带隔三秒再说一遍；倒车、转向的提示音接着响，和车外一样到时候就停 */
                 boolean slow = !LOOPED.contains(key);
-                long most = "reverse".equals(key) ? Fuse.REVERSE_MS : Fuse.REPEAT_MS;
+                long most = most(key), one = c.rate <= 0 ? 0 : pcm.length * 500L / c.rate;
+                if (began[0] == 0) began[0] = from;
+                String done = why == null ? "已在车里播放" : why;
                 try {
                     int n = 0;
                     do {
@@ -388,12 +402,17 @@ final class Scenes implements CarState.Listener, SignalLearn.Voice, SignalLearn.
                         for (int i = 0; again && i < (slow ? 30 : GAP_MS / 100) && !over.isCancelled(); i++) SystemClock.sleep(100);
                         if (again && BLINK.contains(key) && !over.isCancelled()) {
                             /* 闪灯类每次只排一遍，后来的安全带、开门等提示也有机会响；长音效也照样循环。 */
-                            cabin.execute(this);
-                            return;
+                            if (SystemClock.elapsedRealtime() - began[0] + one <= most) {
+                                cabin.execute(this);
+                                return;
+                            }
+                            logic.mute(key, System.currentTimeMillis());
+                            done = "已重复 " + Fuse.span(most) + "，自动停止";
+                            break;
                         }
                     } while (again && !over.isCancelled() && (slow ? ++n < CABIN_MOST : SystemClock.elapsedRealtime() - from < most));
                 } finally { speaking = ""; }
-                note(key, why == null ? "已在车里播放" : why, why == null);
+                note(key, done, why == null);
             }
         });
     }

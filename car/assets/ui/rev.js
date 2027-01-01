@@ -255,7 +255,7 @@ var RevDo = {
   },
   revOut: function (v) {
     if (v !== '1') return revSet('out', false);
-    if (!R.out) hornSheet('rev', '连续响 60 秒会自动停，停车时才能用。车外的声音晚半秒左右。居民区、学校、医院附近和夜间请不要用。', function () { revApi({op: 'set', out: true, sure: true}).then(refresh); });
+    if (!R.out) hornSheet('rev', '最多连续响 ' + lasts(S.guard.loop) + '，停车时才能用。车外的声音晚半秒左右。居民区、学校、医院附近和夜间请不要用。', function () { revApi({op: 'set', out: true, sure: true}).then(refresh); });
   },
   revCars: revCarSheet, revLooks: revLookSheet, revSound: revSoundSheet,
   revCar: function (id) { closeSheet(); revSet('car', id); },

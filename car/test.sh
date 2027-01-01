@@ -27,7 +27,7 @@ channel() {   # 第几份 一共几份
   one() { LOG=1 PORT=$1 FAKE_ARGS="$3" timeout -k 10 300 bash test/ext_test.sh "$2" > "$T/$1.txt" 2>&1 || { case $? in 124|137) sleep 2; printf '\n  失败  5 分钟还没跑完，停掉了\n' >> "$T/$1.txt";; esac; return 1; }; }
   for x in clip card kill pull "nopull|--no-ftp" "hang|--ftp-hang 2" "jam|--jam-up 1" stream piece overlay long "stream|--no-n" "full|--full" selftest "selftest-stale|--stale" \
            "stall|--stall 2,14,27" "clip|--stall-up 1" "crowd|--max 3" again "stream|--lose 3,6,8,11,15,19,24" \
-           "clip|--no-go" "clip|--no-cksum" "full|--no-go" "late|--slow-go" "clip|--lose-up 1,2" wake "wake|--no-ftp" fuse fuselive log dump quit left flow "flow|--stdio 4096" flowsong "flowsong|--stdio 4096" "flowsong|--flow-jam 2" "flowoff|--no-n" "flowoff|--stale" \
+           "clip|--no-go" "clip|--no-cksum" "full|--no-go" "late|--slow-go" "clip|--lose-up 1,2" wake "wake|--no-ftp" fuse fuselive halt log dump quit left flow "flow|--stdio 4096" flowsong "flowsong|--stdio 4096" "flowsong|--flow-jam 2" "flowoff|--no-n" "flowoff|--stale" \
            "auth|--password tank"; do
     [ $((i++ % $2)) = $(($1 - 1)) ] || continue
     while [ "$(jobs -rp | wc -l)" -ge 3 ]; do wait -n || true; done
@@ -52,7 +52,7 @@ ui() {
   [ -n "${CHROME:-}" ] || { echo "（没给 CHROME，界面检查跳过）"; return; }
   mkdir -p "${SHOTS:=$T}"
   one() { "$NODE" --experimental-websocket --no-warnings test/browser.js "$CHROME" "$(cygpath -m "$SHOTS")" "$1"; }
-  together "${MOST:-3}" 车机界面 one talk,rec sound,song scene learn auto mind setup takes,back jig home lay,notice guide,cars up light,size phone rev calm dash
+  together "${MOST:-3}" 车机界面 one talk,rec sound,song scene learn auto mind setup takes,back morph jig home lay,notice guide,cars up light,size phone rev calm dash
 }
 
 [ $# -gt 0 ] || set -- logic channel ui

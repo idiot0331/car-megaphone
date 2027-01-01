@@ -175,7 +175,7 @@ const S = {
     await till(`/已连接/.test(document.querySelector('#sheet').textContent)`); await sleep(400);
     await duo('mind', a, await grab(), true);
   },
-  async ball() { await car(); await tab('setup'); await act('set.ball_form:card'); await sleep(250); await frame('ball', img('car', await grab())); },
+  async ball() { await car(); await tab('setup'); await act('page:ball'); await act('set.ball_form:card'); await sleep(250); await frame('ball', img('car', await grab())); },
   async light() { await car('?theme=light'); await sleep(200); await frame('light', img('car', await grab())); },
   async update() { await car('?new=1'); await sleep(900); await frame('update', img('car', await grab())); },
   /** K 歌：车机上连着两支话筒，其中一部手机正在唱，看得到歌词 */
@@ -200,7 +200,7 @@ const S = {
       figure img{display:block;width:346px;height:173px;object-fit:cover}figcaption{font:22px H;color:#fff;padding:7px 14px 10px}`);
   },
   async long() {
-    await car(); await live(10300); await js(`__mock.say('车外已连续响 10 秒。播放太久可能损伤喇叭，建议停一会儿',true);refresh()`); await sleep(400);
+    await car(); await live(10300); await js(`__mock.say('已连续响 10 秒。最多连续响 30 秒，建议停一会儿',true);refresh()`); await sleep(400);
     const a = await grab(); await touch('touchEnd'); await frame('long', img('car', a));
   },
   /** 手机四连 */

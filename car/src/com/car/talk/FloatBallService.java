@@ -306,7 +306,9 @@ public class FloatBallService extends Service {
         BallTalk t = BallTalk.CURRENT;
         /* 松手播出时还在录，车外没有声音，和录音一样是白的 */
         if (BallTalk.isLive() && t != null) return t.deferred() ? REC : t.isStarted() ? TALK : WAIT;
-        return Howl.playing() ? ROAR : ExtPlayer.get().busy() ? SOUND : IDLE;
+        if (Howl.playing()) return ROAR;
+        if (Morph.busy()) return WAIT;          // 松手了，正在变声
+        return ExtPlayer.get().busy() || Scenes.get(this).speaking().length() > 0 ? SOUND : IDLE;          // 车里的提醒也能点一下停
     }
 
     /** 正在放的是旁边的第几句；不是就返回 -1 */
@@ -501,7 +503,7 @@ public class FloatBallService extends Service {
                         return true;
                     }
                     /* 车外正在响时按住：松手播出可以接着说下一句，别的方式松手就停 */
-                    if (orb.pressed == MIC && (state() == IDLE || state() == SOUND && !TalkHost.get(FloatBallService.this).recMode())) ui.postDelayed(hold, HOLD_MS);
+                    if (orb.pressed == MIC && (state() == IDLE || state() == WAIT && Morph.busy() || state() == SOUND && !(ExtPlayer.get().busy() && TalkHost.get(FloatBallService.this).recMode()))) ui.postDelayed(hold, HOLD_MS);
                     return true;
 
                 case MotionEvent.ACTION_MOVE: {
@@ -574,8 +576,10 @@ public class FloatBallService extends Service {
 
     private void onTap() {
         int s = state();
-        Log.did("悬浮球", "点一下" + (s == TALK || s == WAIT ? "，正在喊话" : s == SOUND ? "，车外正在响" : s == REC ? "，正在录" : ""));
+        boolean turning = s == WAIT && !BallTalk.isLive();
+        Log.did("悬浮球", "点一下" + (turning ? "，正在变声" : s == TALK || s == WAIT ? "，正在喊话" : s == SOUND ? ExtPlayer.get().busy() ? "，车外正在响" : "，车里正在响" : s == REC ? "，正在录" : ""));
         BallTalk t = BallTalk.CURRENT;
+        if (turning) { TalkHost.get(this).stopSound(); return; }
         if (BallTalk.isLive() && t != null && "phone".equals(t.src()) || s == TALK || s == WAIT) { TalkHost.get(this).stopTalk(); return; }
         if (s == ROAR) { Howl.get(this).emergency(); return; }
         if (s == SOUND) { TalkHost.get(this).stopSound(); return; }

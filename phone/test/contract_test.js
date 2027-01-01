@@ -8,7 +8,7 @@ const read = (f, r) => fs.readFileSync(path.join(r || ROOT, f), 'utf8');
 const java = {};
 fs.readdirSync(SRC).forEach(f => { java[f.replace('.java', '')] = fs.readFileSync(path.join(SRC, f), 'utf8'); });
 const carJava = f => read('src/com/car/talk/' + f + '.java', CAR), update = read('../shared/src/com/car/talk/link/Update.java');
-const ui = read('assets/ui/ui.js'), back2 = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), voice = read('assets/ui/voice.js'), every = learn + mind + auto + guide + credit + jig + song + ui + voice, css = read('assets/ui/ui.css'), html = read('assets/ui/index.html'), manifest = read('AndroidManifest.xml');
+const ui = read('assets/ui/ui.js'), back2 = read('assets/ui/back.js'), learn = read('assets/ui/learn.js'), mind = read('assets/ui/mind.js'), jig = read('assets/ui/jig.js'), guide = read('assets/ui/guide.js'), auto = read('assets/ui/auto.js'), credit = read('assets/ui/credit.js'), song = read('assets/ui/song.js'), voice = read('assets/ui/voice.js'), guard = read('assets/ui/guard.js'), morph = read('assets/ui/morph.js'), every = learn + mind + auto + guide + credit + jig + song + ui + voice + guard + morph, css = read('assets/ui/ui.css'), html = read('assets/ui/index.html'), manifest = read('AndroidManifest.xml');
 
 let bad = 0;
 function check(ok, name, detail) {
@@ -48,6 +48,10 @@ const st = java.Host.slice(java.Host.indexOf('private JSONObject state()')), q =
 check(!lack(q, puts(st)).length, '假的手机状态和原生一致', lack(q, puts(st)).join(' ') || q.length + ' 个');
 const readQ = all(/\bQ\.(\w+)/g, ui);
 check(!lack(readQ, puts(st).concat('from')).length, '页面读的手机状态都有', lack(readQ, puts(st).concat('from')).join(' ') || readQ.length + ' 个');
+/* 变声的账号：没连车机时存在手机上，送到车机就删；Token 不给界面、不进日志 */
+const hubMorph = java.Hub.slice(java.Hub.indexOf('JSONObject morph(JSONObject b)')), mset = read('../shared/src/com/car/talk/link/MorphSet.java'), mjson = mset.slice(mset.indexOf('JSONObject json()'));
+check(!lack(Object.keys(win.__phone.api['me/state']().morph).concat(all(/\bQ\.morph\.(\w+)/g, ui)), puts(hubMorph)).length && !lack(Object.keys(win.__phone.api['me/morph']({})), puts(mjson + hubMorph).concat('ok')).length, '变声的字段手机也对得上', Object.keys(win.__phone.api['me/morph']({})).join(' '));
+check(!/put\("token"/.test(mjson + hubMorph) && /SHY = [^;]*"me\/morph"[^;]*"car\/morph"/.test(java.Host) && !/morph\.json|MorphSet|\.token\(\)/.test(java.Report + java.Files + java.Brief) && /getNoBackupFilesDir\(\), "morph\.json"/.test(java.Hub) && /if \(ok && morph\.whole\(\) == all\) morph\.drop\(\)/.test(java.Hub), '变声的 Token 不给界面、不进日志，送到车机后手机上就删掉');
 const upJava = puts(update.slice(update.indexOf('public JSONObject json('), update.indexOf('private JSONObject release()'))), upMock = Object.keys(win.__phone.api['me/state']().up.phone);
 const readUp = [...new Set(all(/\bu\.(\w+)/g, ui.slice(ui.indexOf('function part('), ui.indexOf('function hostSheet'))).concat(all(/\bQ\.up\.\w+\.(\w+)/g, ui)))];
 check(readUp.length > 5 && !lack(readUp.concat(upMock), upJava).length, '软件更新的字段对得上', lack(readUp.concat(upMock), upJava).join(' ') || readUp.join(' '));
@@ -69,7 +73,7 @@ Object.keys(data).forEach(k => {
   });
   check(!wrong.length, '页面读的车机 ' + k + '.* 都存在', [...new Set(wrong)].join(' '));
 });
-const th = carJava('TalkHost'), sb = th.slice(th.indexOf('private JSONObject settings('), th.indexOf('private JSONObject settings(') + 2200);
+const th = carJava('TalkHost'), sbAt = th.indexOf('private JSONObject settings('), sb = th.slice(sbAt, th.indexOf('\n    }\n', sbAt));
 const keys = all(/\b(?:seg|sw)\('car\.(\w+)'/g, ui).concat('ball_op', 'say_who', 'mode');
 check(keys.length > 8 && keys.every(k => sb.includes('"' + k + '"')), '每个车机设置项车机都会存', keys.filter(k => !sb.includes('"' + k + '"')).join(' ') || keys.join(' '));
 const mine = all(/\b(?:seg|sw)\('me\.(\w+)'/g, ui).concat('mode', 'to'), sett = java.Host.slice(java.Host.indexOf('case "me/set"'), java.Host.indexOf('case "me/mic"'));
@@ -102,9 +106,9 @@ check(!lack(all(/\bb\.(\w+)/g, back2).concat(all(/\b(?:BG|CB)\.(\w+)/g, ui)), al
 check(/<script src="back\.js"><\/script>\s*<script src="jig\.js"><\/script>\s*<script src="song\.js"><\/script>\s*<script src="ui\.js">/.test(html), '页面先装取景、长按排一排、唱歌，再装界面');
 
 console.log('== 页面');
-const twin = require('../../tools/dups.js')({back: back2, learn, mind, auto, guide, credit, jig, song, ui});
+const twin = require('../../tools/dups.js')({back: back2, learn, mind, auto, guide, guard, morph, credit, jig, song, ui});
 check(!twin.length, '动作和函数没有重名，不会一个顶掉另一个', twin.join(' '));
-const Do = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')), acts = all(/data-do="(\w+)[:"']/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)'/g, song + ui), all(/data-hold="(\w+)/g, ui));
+const Do = ui.slice(ui.indexOf('var Do = {')) + mind.slice(mind.indexOf('var MindDo = {')) + auto.slice(auto.indexOf('var AutoDo = {')) + song.slice(song.indexOf('var SongDo = {')) + voice.slice(voice.indexOf('var VoiceDo = {')) + guard.slice(guard.indexOf('var GuardDo = {')) + morph.slice(morph.indexOf('var MorphDo = {')), acts = all(/data-do="(\w+)[:"']/g, every).concat(all(/\bbtn\('(\w+)/g, every), all(/\b(?:seg|sw)\('(\w+)'/g, song + ui), all(/data-hold="(\w+)/g, ui));
 const noAct = acts.filter(a => !new RegExp("(?:^|[\\s,{])'?" + a + "'?\\s*[:,]").test(Do));
 check(!noAct.length, '每个按钮都有动作', noAct.join(' ') || acts.length + ' 种');
 const icons = all(/\b(\w+): 'M/g, ui), want = all(/\bsvg\('(\w+)'\)/g, every).concat(all(/\bbtn\('[^']*'(?: \+ \w+)?, [^()]*?, '[\w ]*', '(\w+)'\)/g, song + ui));
@@ -136,6 +140,10 @@ const parts = all(/android:name="\.(\w+)"/g, manifest), perms = all(/uses-permis
 check(parts.every(p => java[p]), '清单里的组件都有代码', parts.join(' '));
 check(perms.includes('RECORD_AUDIO') && !perms.some(p => /LOCATION|CONTACTS|READ_PHONE|CALL|SMS|CAMERA|READ_EXTERNAL|MANAGE|QUERY_ALL/.test(p)), '没要用不着的权限', perms.join(' '));
 check(/allowBackup="false"/.test(manifest), '配对钥匙不进系统备份');
+
+/* 界面检查是按 test.sh 里的名单跑的，新加的一步忘了写进去，就一直没跑过 */
+const walks = all(/^  async (\w+)\(/gm, read('test/browser.js')), named = (read('test.sh').match(/together "[^"]*" \S+ one (.+)/) || ['', ''])[1].split(/[ ,]+/);
+check(walks.length > 9 && !lack(walks, named).length && !lack(named, walks).length, '界面检查的每一步都会跑到', lack(walks, named).concat(lack(named, walks)).join(' ') || walks.length + ' 步');
 
 console.log(bad ? bad + ' 项失败' : '全部通过');
 process.exit(bad ? 1 : 0);

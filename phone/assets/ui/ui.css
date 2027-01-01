@@ -67,11 +67,11 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 /* 真的响了，颜色从大键铺满整块 */
 #stage .ink{transform:scale(0);will-change:transform}
 #stage[data-s=air] .ink{background:var(--air);transform:scale(8);transition:transform .28s ease-in}
-#stage[data-s=ear] .ink,#stage[data-s=rec] .ink,#stage[data-s=code] .ink{background:var(--on);transform:scale(8);transition:transform .28s ease-in}
+#stage[data-s=ear] .ink,#stage[data-s=rec] .ink,#stage[data-s=turn] .ink,#stage[data-s=code] .ink{background:var(--on);transform:scale(8);transition:transform .28s ease-in}
 #stage[data-s=air]{background-color:var(--air);color:var(--airT);transition:background-color 0s .28s}
-#stage[data-s=ear],#stage[data-s=rec],#stage[data-s=code]{background-color:var(--on);color:var(--onT);transition:background-color 0s .28s}
+#stage[data-s=ear],#stage[data-s=rec],#stage[data-s=turn],#stage[data-s=code]{background-color:var(--on);color:var(--onT);transition:background-color 0s .28s}
 #stage[data-s=air] .key{background:var(--airT);color:var(--air)}
-#stage[data-s=ear] .key,#stage[data-s=rec] .key{background:var(--onT);color:var(--on)}
+#stage[data-s=ear] .key,#stage[data-s=rec] .key,#stage[data-s=turn] .key{background:var(--onT);color:var(--on)}
 #stage[data-s=wait] .key{background:var(--s3);color:var(--t1)}
 #stage[data-s=off] .key,#stage[data-s=code] .key{transform:scale(0)}
 #stage.down .key{transform:scale(.9)}
@@ -87,7 +87,7 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 /* 唱着歌时是歌词：正在唱的一句，下一句 */
 #stage .ly{font-size:.34rem;line-height:1.35;max-height:2.7em;overflow:hidden}
 #stage .ly+p{font-size:.19rem;max-width:none;opacity:.75}
-#stage[data-s=air] p,#stage[data-s=ear] p,#stage[data-s=rec] p,#stage[data-s=code] p,#stage[data-s=air] .top>span,#stage[data-s=ear] .top>span,#stage[data-s=rec] .top>span,#stage[data-s=code] .top>span{color:inherit}
+#stage[data-s=air] p,#stage[data-s=ear] p,#stage[data-s=rec] p,#stage[data-s=turn] p,#stage[data-s=code] p,#stage[data-s=air] .top>span,#stage[data-s=ear] .top>span,#stage[data-s=rec] .top>span,#stage[data-s=turn] .top>span,#stage[data-s=code] .top>span{color:inherit}
 /* 没连上：下半块放能做的事 */
 #stage .acts{position:absolute;left:.2rem;right:.2rem;bottom:.2rem;pointer-events:auto}
 #stage .acts .btn{width:100%;margin-top:.1rem}
@@ -344,6 +344,7 @@ h1,h2,.b{font-family:H,sans-serif;font-weight:700}
 .pick.models button{height:.46rem;font-size:.15rem;text-align:left;padding:0 .14rem}
 .form label{display:block;margin-bottom:.1rem;font-size:.13rem;color:var(--t2)}
 .form .field{height:.5rem;margin-top:.04rem;font-size:.16rem;color:var(--t1)}
+.qa+.form{margin-top:.14rem}
 #sheet .para.told{margin-top:.1rem;color:var(--t1)}
 .diag{font:400 .12rem/1.6 monospace;white-space:pre-wrap;word-break:break-all;color:var(--t1);-webkit-user-select:text;user-select:text}
 
@@ -506,7 +507,7 @@ body.light .job.bad .d{color:#B8340F}
 #sheet .body::-webkit-scrollbar{display:none}
 #sheet .para{color:var(--t2);font-size:.15rem;margin-bottom:.12rem}
 #sheet .para.small{font-size:.13rem}
-.row+.para,.stack+.para,.field+.para{margin-top:.12rem}
+.row+.para,.stack+.para,.field+.para,#sheet .pick+.para{margin-top:.14rem}
 #sheet .para.big{display:flex;align-items:center;color:var(--t1);font-size:.17rem}
 #sheet .para.big svg{flex:none;width:.44rem;height:.44rem;margin-right:.14rem;color:#FFC53D}
 #sheet .tick{display:flex;align-items:center;height:.48rem;padding-right:.16rem;font-size:.16rem}

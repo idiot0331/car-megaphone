@@ -10,7 +10,7 @@ http.createServer((q, r) => {
   if (!fs.existsSync(p) || f.includes('..')) { r.writeHead(404); r.end(); return; }
   let b = fs.readFileSync(p);
   if (f === '/index.html') b = Buffer.from(String(b).replace('<script src="ui.js">', '<script>window.__SAY=' + fs.readFileSync(path.join(CAR, 'assets/say/index.json')) + ';window.__RADIO=' + fs.readFileSync(path.join(CAR, 'assets/radio.json')) + ';window.__VOICES=' + JSON.stringify(JSON.parse(fs.readFileSync(path.join(CAR, 'assets/voices.json'))).list) + '</script><script src="car_host.js"></script><script src="mock_phone.js"></script><script src="ui.js">'));
-  if (f === '/ui.css' && process.env.FONT) b = Buffer.from('@font-face{font-family:SYS;src:url(/sys.otf)}' + String(b).replace(/sans-serif/g, 'SYS,sans-serif'));
+  if (f === '/ui.css' && process.env.FONT) b = Buffer.from('@font-face{font-family:SYS;src:url(/sys.otf)}' + String(b).replace(/"Noto Sans CJK SC"|sans-serif/g, 'SYS,$&'));
   r.writeHead(200, {'Content-Type': MIME[path.extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-store'});
   r.end(b);
 }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port + '/'));

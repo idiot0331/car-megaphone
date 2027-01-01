@@ -521,16 +521,16 @@ public class LiveTalk {
 
     /**
      * 这一片要不要拦下来。上面各种情况都会自己关麦（见 AutoOff），这里是最后一道：
-     * 不管哪里出了错，车外连着响到头了就不再放。放得出去的记上一笔，没人说话、也没多大声的不算。
+     * 不管哪里出了错，车外响到头了就不再放。放得出去的记上一笔，没人说话、也没多大声的不算。
      */
     private boolean full(Piece p) {
         if (!counted) return false;
         long now = Fuse.now();
-        if (Fuse.heat(now) >= Fuse.MOST_MS) {
-            Log.w(TAG, "play[" + p.n + "] 车外连着响太久，不放");
+        if (Fuse.CAR.blocked(now)) {
+            Log.w(TAG, "play[" + p.n + "] 车外响得太多，不放");
             return true;
         }
-        if (heard(p.pcm)) Fuse.ring(p.durMs, now);
+        if (heard(p.pcm)) Fuse.CAR.ring(p.durMs, now);
         return false;
     }
 

@@ -1,8 +1,10 @@
 package com.car.talk;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -35,7 +37,6 @@ final class SceneLogic {
         long old;
     }
 
-    static final float TURN_KMH = 30;
     /** 比这快就算车在走 */
     private static final float MOVING_KMH = 3;
     /** 熄屏后这么久内断了电也算锁车 */
@@ -55,6 +56,13 @@ final class SceneLogic {
     private static final long NEUTRAL_MS = 600;
     /** 开机以后这么久内，头一次开门替刚才那次解锁补响；门开了这么久以上，人已经坐进去了，不补 */
     static final long LATE_FOR = 180000, LATE_MOST = 5000;
+    /** 充电枪报「已插」满这么久才算插上：实车上拔枪那一下会先抖出 0.2 秒的「已插」 */
+    private static final long PLUG_MS = 2000;
+    /** 车机睡醒后这么久以内报的充电枪，是把现在的样子重新说一遍，不是刚插上 */
+    private static final long WOKE_MS = 20000;
+    /** 转向、双闪的声音停掉以后，灯要灭满这么久才能再响 */
+    private static final long DARK_MS = 10000;
+    private static final String[] LAMPS = {"left", "right", "hazard"};
 
     /**
      * 锁车时还有没关好的，等这么久再看：人可能先按了锁再关门，后备箱正在往下落。车型配置里可以改。
@@ -100,6 +108,10 @@ final class SceneLogic {
     private boolean held;
     /** 断电以前就报门开着，之后没再报过：多半是仪表跟着断了电，信不过 */
     private boolean stale;
+    /** 充电枪什么时候插上的，还没满时间，0 = 没有；车机什么时候睡醒的 */
+    private long plugAt, wokeAt;
+    /** 停掉的那几盏灯，最近一次还亮着是什么时候 */
+    private final Map<String, Long> muted = new HashMap<String, Long>();
     /** 最近一次提醒的是哪几处 */
     private volatile List<String> left = Collections.emptyList();
     private final LockRule rule = new LockRule();
@@ -155,6 +167,40 @@ final class SceneLogic {
         if (prev.charge == null) prev.charge = charge;
     }
 
+    /** 车机睡了一觉刚醒 */
+    synchronized void woke(long now) {
+        wokeAt = now;
+        plugAt = 0;
+    }
+
+    /** 插上充电枪。充满以后去拔枪，车机正好醒过来、重新报一遍「已插」，拔的那一下还会抖：都不算 */
+    private boolean plugged(Snap s, Snap p) {
+        long at = s.now - s.old;
+        if (!Boolean.TRUE.equals(s.charge)) plugAt = 0;
+        else if (rose(s.charge, p.charge) && (wokeAt == 0 || Math.abs(at - wokeAt) >= WOKE_MS)) plugAt = at;
+        if (plugAt > s.now) plugAt = s.now;                                          // 系统时间往回改了
+        if (plugAt == 0 || s.now - plugAt < PLUG_MS) return false;
+        plugAt = 0;
+        return true;
+    }
+
+    /** 转向、双闪的声音停掉了（人按的停止，或者响满了时间）：灯还亮着也不再响，灭满 10 秒才恢复。@param ringing 正在响的那个场景 */
+    synchronized void mute(String ringing, long now) {
+        for (String k : LAMPS) if (k.equals(ringing) || prev != null && lit(prev, k)) muted.put(k, now);
+    }
+    private static boolean lit(Snap s, String lamp) {
+        return "hazard".equals(lamp) ? Boolean.TRUE.equals(s.hazard) : s.turn == ("left".equals(lamp) ? 2 : 1);
+    }
+    private void dark(Snap s) {
+        for (Iterator<Map.Entry<String, Long>> i = muted.entrySet().iterator(); i.hasNext(); ) {
+            Map.Entry<String, Long> e = i.next();
+            if (Math.abs(s.now - e.getValue()) >= DARK_MS) i.remove();
+            else if (lit(s, e.getKey())) e.setValue(s.now);
+        }
+    }
+    /** 灯的声音响不响：断了电、设了防的不响，那是锁车、充电时在闪；刚停掉的也不响 */
+    private boolean lamp(Snap s, String key) { return lit(s, key) && !off(s) && !Boolean.TRUE.equals(s.guard) && !muted.containsKey(key); }
+
     /** 肯定断了电 */
     private boolean off(Snap s) { return powerSure && s.ignition >= 0 && s.ignition < 3; }
 
@@ -196,7 +242,7 @@ final class SceneLogic {
         if (moved && "R".equals(s.gear)) hits.add(once("reverse", s.now, 800));
         if (moved && "D".equals(s.gear) && "P".equals(p.gear) && s.now - parkedAt > 5000) hits.add(once("drive", s.now, 20000));
         if (moved && "P".equals(s.gear) && p.gear.length() > 0) hits.add(once("park", s.now, 10000));
-        if (rose(s.charge, p.charge)) hits.add(once("charge", s.now, 6000));
+        if (plugged(s, p)) hits.add(once("charge", s.now, 6000));
         if (s.ignition >= 4) exitUntil = 0;
         else if (off(s) && p.ignition >= 3 && s.old <= LATE_MOST) exitUntil = s.now + EXIT_MS - s.old;
         // 总门灯断电后可能保持旧值。只认车门从全关到有一扇开的边沿，排除后备箱、车窗、故障重连的历史状态。
@@ -209,10 +255,10 @@ final class SceneLogic {
             exitUntil = 0;
         }
         if (Boolean.TRUE.equals(p.door) && !Boolean.TRUE.equals(s.door)) shutAt = s.now;
-        if (s.turn > 0 && s.turn != p.turn && p.turn >= 0 && s.kmh <= TURN_KMH
-                && !off(s) && !Boolean.TRUE.equals(s.guard))
-            hits.add(once(s.turn == 2 ? "left" : "right", s.now, 1000));
-        if (rose(s.hazard, p.hazard)) hits.add(once("hazard", s.now, 3000));
+        dark(s);
+        String turn = s.turn == 2 ? "left" : "right";
+        if (s.turn > 0 && s.turn != p.turn && p.turn >= 0 && lamp(s, turn)) hits.add(once(turn, s.now, 1000));
+        if (rose(s.hazard, p.hazard) && lamp(s, "hazard")) hits.add(once("hazard", s.now, 3000));
         if (moved) neutralAt = "N".equals(s.gear) ? s.now : 0;
         if (neutralAt > 0 && s.now - neutralAt >= NEUTRAL_MS) {
             neutralAt = 0;
@@ -335,8 +381,8 @@ final class SceneLogic {
 
     /** 现在算是哪个挡：断电以后冒出来的不算。空 = 还不知道 */
     synchronized String gear() { return prev == null ? "" : prev.gear; }
-    /** 在 N 挡，还没到时候；锁车时有没关好的，正等着：过一会儿再来看 */
-    synchronized boolean soon() { return neutralAt > 0 || waiting(); }
+    /** 在 N 挡、充电枪刚插上，还没到时候；锁车时有没关好的，正等着：过一会儿再来看 */
+    synchronized boolean soon() { return neutralAt > 0 || plugAt > 0 || waiting(); }
     /** 正等着看关没关好 */
     synchronized boolean waiting() { return ajarAt > 0 || glassAt > 0; }
 
@@ -352,8 +398,7 @@ final class SceneLogic {
     synchronized boolean holds(String key, long now) {
         if (prev == null || Math.abs(now - prev.now) > STALE) return false;
         if ("reverse".equals(key)) return "R".equals(prev.gear) && !off(prev);
-        if ("left".equals(key) || "right".equals(key)) return prev.turn == ("left".equals(key) ? 2 : 1) && prev.kmh <= TURN_KMH && !off(prev) && !Boolean.TRUE.equals(prev.guard);
-        if ("hazard".equals(key)) return Boolean.TRUE.equals(prev.hazard);
+        if (Arrays.asList(LAMPS).contains(key)) return lamp(prev, key);
         if ("belt".equals(key)) return goAt > 0 && Boolean.FALSE.equals(prev.belted);
         return true;
     }

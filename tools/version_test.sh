@@ -43,7 +43,10 @@ git tag v1.9.1; base 1.10.0; put 又一版
 check "$(now)" "1.10.0 11000 yes" "后面的回到照着版本号写"
 base 1.9.12; put 修订号过了十
 check "$(now | cut -d' ' -f1-2)" "1.9.12 10912" "修订号超过 9：比上一个大 1"
-base 1.10.0; put 换回来; v stamp 1.10.0.3 11003
+git tag v1.9.12; base 1.10.0; put 又一个小版本
+check "$(now)" "1.10.0 11000 yes" "修订号过了十以后，下一个小版本还是照着版本号写"
+check "$(v codes | tail -3 | xargs)" "1.9.0.10 10910 1.9.1 10911 1.9.12 10912" "能列出每一版的代号"
+v stamp 1.10.0.3 11003
 check "$(cat car/AndroidManifest.xml phone/AndroidManifest.xml shared/src/com/car/talk/link/AppVersion.java | grep -oE '1\.10\.0\.3|\b11003\b' | sort | uniq -c | xargs)" "3 1.10.0.3 3 11003" "打包前三个地方都写上"
 base 1.10.0.3; put 写错了
 case $(v) in *只写三个数*) check 1 1 "源码里写了 pre 号：拦下来";; *) check 0 1 "源码里写了 pre 号：拦下来";; esac
@@ -55,7 +58,7 @@ if [ -n "$(git tag -l v1.8.1)" ]; then
     c=$(git show "$t:car/AndroidManifest.xml" | grep -oE 'versionCode="[0-9]+' | cut -d'"' -f2) n=$(git show "$t:car/AndroidManifest.xml" | grep -oE 'versionName="[^"]+' | cut -d'"' -f2)
     [ "v$n" != "$t" ] || echo "$n $c"          # pre 号是打包时才写上的，那些标签里看不出来
   done | sort -V > "$T/was"
-  check "$(cut -d' ' -f1 "$T/was" | awk -F. '{print $0, $1 * 10000 + $2 * 100 + $3 * 10 + $4}')" "$(cat "$T/was")" "发布过的代号都对得上"
+  check "$(grep -Fxf "$T/was" <(v codes))" "$(cat "$T/was")" "发布过的代号都对得上"
 fi
 out=$(v); echo "$out" | sed 's/^/    /'
 check "$(grep -cE '^(name=[0-9.]+|code=[0-9]+|last=[0-9.]*|publish=(yes|no))$' <<< "$out")" 4 "算得出来"

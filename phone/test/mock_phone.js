@@ -63,10 +63,28 @@
   /** 说完再播：交给车机放 */
   function take() {
     var ms = 2600;
-    car.d.now = {kind: 'take', id: 'take', label: '你说的话', dur: ms, loop: false, at: now() + 200, round: 1};
+    function out() {
+      car.d.now = {kind: 'take', id: 'take', label: '你说的话', dur: ms, loop: false, at: now() + 200, round: 1};
+      setTimeout(function () { d.busy = false; car.d.now = null; me(); }, ms + 300);
+      me();
+    }
     d.busy = true;
-    setTimeout(function () { d.busy = false; car.d.now = null; me(); }, ms + 300);
+    if (!car.morph.turn(out)) out();
   }
+  /* 没连车机时填的变声账号，规矩和 Hub.java 一样：先存着，连上就送过去，送到了手机上不留。?mine=1 手机上存着一份 */
+  var outbox = car.fakeMorph(false), outWhy = '';
+  if (q.get('mine')) outbox.put({appid: '1234567890', token: 'demo-only-k7Qz'});
+  function give() {
+    if (d.phase !== 'on' || !outbox.m.has) return;
+    if (q.get('oldcar')) { outWhy = '手机上不能用这个功能'; return; }
+    var m = outbox.m, x = {op: 'save', appid: m.appid, token: (m.bad ? 'bad' : '') + 'demo-only-' + m.tail};
+    if (m.voice) x.voice = m.voice;
+    var r = car.api.morph(x);
+    outbox.op({op: 'off'});
+    if (window.toast) window.toast('变声账号已发到车机。' + (r.fine ? '' : r.say));
+    me();
+  }
+  setInterval(give, 300);
   /* 背景：和车机的假接口用同一批画。?bg=0 不用背景，1..4 用户自己的，不写就是自带的那张；车机的是 carbg */
   var SCREEN = [1080, 2340], NOBACK = {on: false, stock: true, frame: SCREEN}, seqB = 0, fresh = {}, last = null;
   function own() { return Object.assign(car.ownBack(1080, 2400, d.dark), {frame: SCREEN}); }
@@ -113,7 +131,8 @@
 
   var api = {
     'me/voice': function (b) { if (b.op === 'get') { if (b.use) voiceWant = b.id; shop.get(b.id); } if (b.op === 'cancel') { voiceWant = ''; shop.cancel(); } return {list: window.__VOICES || []}; },
-    'me/state': function () { busyNow(); return Object.assign({shop: shop.json(voiceWant), ms: hold || rec || d.always || d.sing.on ? now() - t0 : 0, bg: brief(), ai: mind.m.on}, d); },
+    'me/state': function () { busyNow(); return Object.assign({shop: shop.json(voiceWant), ms: hold || rec || d.always || d.sing.on ? now() - t0 : 0, bg: brief(), ai: mind.m.on, morph: Object.assign(outbox.brief(), {why: outWhy})}, d); },
+    'me/morph': function (b) { return Object.assign(outbox.op(b), {why: outWhy}); },
     'me/mind': function (b) { if (b.op === 'give') { car.mind.on({url: mind.m.url, model: mind.m.model, tail: mind.m.tail}); gave = mind.m.url + mind.m.model + mind.m.tail; b = {}; } return mind.op(b); },
     'me/at': function (b) { (window.__phone.did = window.__phone.did || []).push(b.at); },
     'me/cars': function (b) {
@@ -213,6 +232,8 @@
       /* 老的车机端：1.6 以前没有放歌的开关，歌一直能放；1.7 以前没有最近说过的、换背景、车辆信号；1.8 以前只能识别三种，没有 AI 和记忆库 */
       /* 1.10 以前歌只能车里车外一起放，没有 K 歌话筒 */
       if (r.path === 'car/state' && plain()) delete out.say;
+      if (r.path === 'car/state' && q.get('oldcar')) delete out.morph;          // 1.10.10 以前没有变声
+      if (r.path === 'car/state' && q.get('oldcar')) delete out.guard;          // 1.10.10 以前没有播放时长上限，停止键也停不了车里的
       if (r.path === 'car/say' && plain()) delete out.voice;
       if (r.path === 'car/voice' && plain()) out = {ok: false, error: '车机端版本太低，不支持'};
       if (r.path === 'car/state' && both()) delete out.ktv;

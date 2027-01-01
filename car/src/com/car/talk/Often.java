@@ -9,12 +9,14 @@ import java.util.Map;
 /**
  * 场景音是不是响得太勤。信号认错了、接触不好时会来回跳，跳一下响一下，没完没了。两道关：
  *   同一个场景，5 分钟里响到 12 次（转向、挂挡的 20 次）就先不响，头一次歇 10 分钟，再犯歇得更久；
- *   所有场景加起来，10 分钟里最多响 3 分钟。
+ *   所有场景加起来，10 分钟里最多响 3 分钟。在设置里改了车外喇叭的累计上限，这里跟着变。
  * 人不会这样开关门。只做计算，时间都从外面传进来，可以单独测试。
  */
 final class Often {
     static final int TIMES = 12, BUSY = 20, WITHIN_MS = 300000;
-    static final int SUM_MS = 180000, SUM_WITHIN_MS = 600000;
+    static final int SUM_WITHIN_MS = 600000;
+    /** 所有场景加起来，10 分钟里最多响多久，0 = 不限 */
+    volatile long most = Fuse.SUM_MS;
     /** 开着车本来就会常常响的 */
     private static final List<String> MOVING = Arrays.asList("left", "right", "reverse", "drive", "park", "neutral");
     /** 头一次歇 10 分钟，再犯 1 小时，还犯 6 小时 */
@@ -34,10 +36,11 @@ final class Often {
             if (now < u) return "-";
             until.remove(key);
         }
-        if (sum(now) >= SUM_MS) {
+        long all = most;
+        if (all > 0 && sum(now) >= all) {
             boolean told = full;
             full = true;
-            return told ? "-" : "所有场景音 10 分钟内共响了 " + SUM_MS / 60000 + " 分钟";
+            return told ? "-" : "所有场景音 10 分钟内共响了 " + Fuse.span(all);
         }
         full = false;
         ArrayDeque<Long> l = rang.get(key);

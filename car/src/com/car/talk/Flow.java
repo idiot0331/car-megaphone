@@ -17,6 +17,7 @@ final class Flow implements ExtStream.Voice {
     /** 说的话从 {@link #push} 来；唱歌的从这里取 */
     private final ExtStream.Voice from;
     private final Said said = new Said();
+    private final Fuse.Stream sound = new Fuse.Stream(Fuse.CAR);
     private final long born = System.currentTimeMillis();
     private volatile ExtStream s;
     private volatile boolean over;
@@ -116,13 +117,13 @@ final class Flow implements ExtStream.Voice {
         byte[] b = from != null ? from.on() ? from.next(heard) : null : said.take(BLK, now);
         if (b == null || !LiveTalk.heard(b)) return b;
         long t = Fuse.now();
-        if (Fuse.heat(t) >= Fuse.MOST_MS) {
-            if (!hot) Log.w(TAG, "车外连着响太久，不放");
+        if (Fuse.CAR.blocked(t)) {
+            if (!hot) Log.w(TAG, "车外响得太多，不放");
             hot = true;
             return null;
         }
         hot = false;
-        Fuse.ring(ExtStream.BLK_MS, t);
+        sound.ring(ExtStream.BLK_MS, t);
         spoke = now;
         ends = heard + ExtStream.BLK_MS;
         if (first < 0) first = heard;
