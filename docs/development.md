@@ -138,7 +138,8 @@ node --experimental-websocket tools/make-shots.js "$CHROME"
   - 车窗 `winfl/winfr/winrl/winrr`：平台适配 `car.basic.window_status`（`{1,1,1,1}` 全关，`9~26` 开度递增，顺序为左前、右前、左后、右后），仅当日志/手动识别没有给出该窗状态时采用；
   - 天窗 `roof`：平台适配 `car.basic.sunroof_status`（`0` 全关，其余为开启百分比或过渡态）；
   - 引擎盖 `hood`：QNX `fdbus_can_service` 信号 `26935984`（`F_PBOX1_HoodSts`，保持电平 0 关 1 开），`keepOff=true` 熄火后保留以支持锁车没关好检查。
-- 发动机转速与油门踏板开度：通过 `QnxCanClient` 直连 QNX `fdbus_can_service`（内网 TCP，优先经 name_server 解析），只订阅 `17915648`（转速 ×0.125）、`6317952`（油门 ×0.3937）等少数按需信号，上行只有 `sessionInfo` 与 `SUBSCRIBE` 帧。声浪「跟随行车」（`Revs.FOLLOW`）在拿到新鲜真实转速时按实测转速驱动发动机运转/停机（混动停机转速为 0 时平滑静音）并以实测油门作为油门负荷；拿不到实测转速的车型仍用原有按车速推算模型
+- 发动机转速与油门踏板开度：通过 `QnxCanClient` 直连 QNX `fdbus_can_service`（内网 TCP，FDBus v4），只订阅 `17915648`（转速 ×0.125）、`6317952`（油门 ×0.3937）等少数按需信号，上行只有 `sessionInfo` 与 `SUBSCRIBE` 帧。声浪「跟随行车」（`Revs.FOLLOW`）在拿到新鲜真实转速时按实测转速驱动发动机运转/停机（混动停机转速为 0 时平滑静音）并以实测油门作为油门负荷；拿不到实测转速的车型仍用原有按车速推算模型
+- 节气门、扭矩、车速与四驱模式：`40970112`（节气门 `ThrtlPosRatio` ×0.3937，0～254 为有效刻度、`0xFF` 无效值剔除）、`9313216`（曲轴扭矩 ×0.25−224 N·m）、`20466896`（车速 ×0.05625 km/h）实车 34 分钟动态记录核对；`car.drive_setting.drive_mode`（VHAL `GWM_DrivingModDis`）的 `labels` 采用车机 SystemUI `drive_mode_text_list` 官方字典（`0` 标准、`3` 雪地、`4` 沙地、`5` 泥地、`28` 2H、`29` 4H 等），经实车切换 2H/雪地/泥地/沙地/4H 核对
 - 充电枪：`OBC_ConnectSts` 为 1 已插，0 未插，熄火后也有，两台车都核对过。只在变化时和车机启动时输出一次。仪表的插枪提示音那几行只在通电时有，不能用
 
 处理流程：
